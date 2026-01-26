@@ -37,7 +37,7 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
 var logPath = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "app.log");
 Log.Logger = new LoggerConfiguration()
     .WriteTo.File(logPath, rollingInterval: RollingInterval.Day)
-    .MinimumLevel.Error()
+    .MinimumLevel.Information()
     .CreateLogger();
 
 builder.Host.UseSerilog();
@@ -103,6 +103,8 @@ builder.Services.AddScoped<IProjectMemberService, ProjectMemberService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<IReorderTaskService, ReorderTaskService>();
 builder.Services.AddTransient<IEmailSender, EmailService>();
+builder.Services.AddScoped<IAIService, AIService>();
+builder.Services.AddHttpClient<IAIService, AIService>();
 
 var app = builder.Build();
 

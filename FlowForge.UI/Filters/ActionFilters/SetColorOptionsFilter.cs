@@ -1,7 +1,9 @@
 using FlowForge.UI.Controllers;
 using Microsoft.AspNetCore.Mvc.Filters;
 
+
 namespace FlowForge.UI.Filters.ActionFilters;
+
 
 public class SetColorOptionsFilter(ILogger<SetColorOptionsFilter> logger) : IAsyncActionFilter
 {
@@ -9,10 +11,16 @@ public class SetColorOptionsFilter(ILogger<SetColorOptionsFilter> logger) : IAsy
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var controller = (ProjectsController)context.Controller;
-         controller.ViewBag.ColorOptions = new List<string>
+        controller.ViewBag.ColorOptions = new List<string>
         {
-        "#8b1c32", "#a53d00", "#a66500", "#326d4f", "#1d7c74",
-        "#2b698b", "#503565", "#7b3c57", "#4d443e", "#1f1f1f"
+            "#F72585", // Neon Pink
+            "#7209B7", // Deep Violet
+            "#4361EE", // Bright Blue
+            "#4CC9F0", // Sky Cyan
+            "#F3722C", // Neon Orange
+            "#F9C74F", // Neon Yellow
+            "#90BE6D", // Pistachio Green
+            "#4D908E", // Teal
         };
         await next();
         _logger.LogInformation("SetColorOptionsFilter executed");

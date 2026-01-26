@@ -314,4 +314,30 @@ public class TaskService(ITaskRepository taskRepository, IProjectService project
     //    await taskRepository.SaveChangesAsync();
     //    return true;
     //}
+    public async Task<IEnumerable<TaskResponse>> GetTasksForSection(Guid userId, Guid projectId, Guid sectionId, int page, int pageSize)
+    {
+        var project = await projectService.GetProjectById(userId, projectId);
+        if (project == null)
+        {
+            throw new ArgumentException("Invalid projectId");
+        }
+
+        var projectUsers = project.ProjectMembers;
+        var isMember = projectUsers.Any(u =>
+            u.MemberId == userId &&
+            (u.MembershipStatus == MembershipStatus.ACCEPTED || u.MemberRole == ProjectRole.Creator));
+
+        if (!isMember)
+        {
+            var projectVisibility = project.ProjectVisibility;
+            if (projectVisibility != ProjectVisibility.Public)
+            {
+                throw new UnauthorizedAccessException("You Can't view private projects without invitation");
+            }
+        }
+
+        var skip = (page - 1) * pageSize;
+        var tasks = await taskRepository.GetTasksForSection(sectionId, skip, pageSize);
+        return tasks.Select(t => t.ToTaskResponse());
+    }
 }

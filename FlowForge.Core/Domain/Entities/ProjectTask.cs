@@ -20,7 +20,7 @@ namespace FlowForge.Core.Domain.Entities
         public ProjectTaskStatus Status { get; set; } = ProjectTaskStatus.Pending;
         public DateTime? CreatedAt { get; set; } = DateTime.Now;
         public Guid? AssigneeId { get; set; }
-        public ProjectMember? Assignee { get; set; }
+        public ApplicationUser? Assignee { get; set; }
         public decimal? Order { get; set; }
     }
 }

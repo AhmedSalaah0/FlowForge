@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace FlowForge.Infrastructure.Repositories;
+
 public class TaskRepository(ApplicationDbContext context) : ITaskRepository
 {
     private readonly ApplicationDbContext _context = context;
@@ -29,11 +30,22 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
         return track ? await task.FirstOrDefaultAsync() : await task.AsNoTracking().FirstOrDefaultAsync();
     }
 
+    public async Task<List<ProjectTask>> GetTasksForSection(Guid sectionId, int skip, int take)
+    {
+        return await _context.Tasks
+            .Where(t => t.SectionId == sectionId)
+            .OrderBy(t => t.Order)
+            .Skip(skip)
+            .Take(take)
+            .Include(t => t.Assignee)
+            .ToListAsync();
+    }
+
     public async Task<List<ProjectSection>> GetTasks(Guid userId, Guid ProjectId)
     {
         return await _context.Sections
             .Where(section => section.ProjectId == ProjectId)
-            .Include(section => section.Tasks)
+            .Include(section => section.Tasks.OrderBy(t => t.Order).Take(10))
                 .ThenInclude(task => task.Assignee)
             .ToListAsync();
     }

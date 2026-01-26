@@ -58,7 +58,7 @@ namespace FlowForge.Infrastructure.Migrations
 
                     b.HasIndex("SenderId");
 
-                    b.ToTable("Notifications");
+                    b.ToTable("Notifications", (string)null);
                 });
 
             modelBuilder.Entity("FlowForge.Core.Domain.Entities.Project", b =>
@@ -108,7 +108,7 @@ namespace FlowForge.Infrastructure.Migrations
 
                     b.HasIndex("ProjectId");
 
-                    b.ToTable("ProjectMembers");
+                    b.ToTable("ProjectMembers", (string)null);
                 });
 
             modelBuilder.Entity("FlowForge.Core.Domain.Entities.ProjectSection", b =>

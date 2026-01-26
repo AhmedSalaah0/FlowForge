@@ -214,7 +214,7 @@
             animation: 100,
             delay: 0,
             delayOnTouchStart: false,
-            forceFallback: false,
+            forceFallback: true,
             fallbackTolerance: 0,
             dragoverBubble: false,
             removeCloneOnHide: true,
@@ -313,3 +313,146 @@
         });
     });
 });
+
+document.body.addEventListener('click', function (e) {
+    if (e.target.classList.contains('load-more-btn') || e.target.closest('.load-more-btn')) {
+        const btn = e.target.classList.contains('load-more-btn') ? e.target : e.target.closest('.load-more-btn');
+        const sectionId = btn.dataset.sectionId;
+        const projectId = btn.dataset.projectId;
+        const page = parseInt(btn.dataset.page);
+
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Loading...';
+
+        fetch(`/Tasks/GetTasksForSection?projectId=${projectId}&sectionId=${sectionId}&page=${page}`)
+            .then(response => response.json())
+            .then(tasks => {
+                if (tasks.length > 0) {
+                    const taskList = document.getElementById(`section-${sectionId}`);
+                    tasks.forEach(task => {
+                        const taskCard = createTaskCard(task);
+                        taskList.insertAdjacentHTML('beforeend', taskCard);
+                    });
+
+                    btn.dataset.page = page + 1;
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="fas fa-chevron-down me-1"></i> Load More';
+
+                    if (tasks.length < 10) {
+                        btn.remove();
+                    }
+                } else {
+                    btn.remove();
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-chevron-down me-1"></i> Load More';
+                alert("Failed to load more tasks.");
+            });
+    }
+});
+
+function createTaskCard(task) {
+    const statusColors = {
+        "Pending": "#ffc107",
+        "In_Progress": "#0d6efd",
+        "Completed": "#198754",
+        "Default": "#6c757d"
+    };
+    const statusColor = statusColors[task.status] || statusColors["Default"];
+    const isCompleted = task.status === "Completed";
+    const textDecoration = isCompleted ? "text-decoration-line-through text-secondary" : "";
+    const checked = isCompleted ? "checked" : "";
+
+    return `
+            <div class="task-card mb-3 p-3 text-light position-relative fade-in" data-task-id="${task.taskId}">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div class="form-check mt-1">
+                        <input class="form-check-input" type="checkbox"
+                               id="taskCheck_${task.taskId}"
+                               data-status="${task.status}"
+                               data-project-id="${task.projectId}"
+                               data-task-id="${task.taskId}"
+                               ${checked} />
+                    </div>
+
+                    <div class="ms-2 flex-grow-1">
+                        <div class="fw-semibold ${textDecoration}">
+                            ${task.title}
+                        </div>
+
+                        ${task.description ? `<div class="small text-secondary">${task.description}</div>` : ''}
+
+                        ${task.scheduleDateTime ? `
+                            <div class="small text-warning mt-1">
+                                <i class="fas fa-clock me-1"></i>${new Date(task.scheduleDateTime).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })}
+                            </div>` : ''}
+                    </div>
+
+                    <div class="dropdown ms-2" data-bs-display="static">
+                        <button class="btn btn-sm text-secondary" type="button" id="taskMenuButton-${task.taskId}"
+                                data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="fas fa-ellipsis-v"></i>
+                        </button>
+
+                        <ul class="dropdown-menu dropdown-menu-dark glass border-0 shadow" aria-labelledby="taskMenuButton-${task.taskId}">
+                            <li>
+                                <a class="dropdown-item" href="/Tasks/EditTask?projectId=${task.projectId}&taskId=${task.taskId}">
+                                    <i class="fas fa-pen me-2"></i> Edit Task
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item text-danger" href="/Tasks/DeleteTask?projectId=${task.projectId}&taskId=${task.taskId}">
+                                    <i class="fas fa-trash-alt me-2"></i> Delete Task
+                                </a>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="d-flex gap-2 mt-3">
+                    <div class="dropdown" data-bs-display="static">
+                        <button id="selectedStatus_${task.taskId}" class="btn btn-sm d-flex align-items-center gap-2 px-2 py-1 rounded-2 glass text-light border-0"
+                                type="button" data-bs-display="static" data-bs-toggle="dropdown" aria-expanded="false"
+                                data-status="${task.status}" style="font-size: 0.8rem;">
+                            <span class="status-dot" style="width: 10px; height: 10px; border-radius: 50%; display: inline-block; background-color:${statusColor};"></span>
+                            <span class="fw-semibold">${task.status.replace("_", " ")}</span>
+                            <i class="fas fa-chevron-down ms-1 small"></i>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-dark glass border-0 shadow-sm">
+                            ${['Pending', 'In_Progress', 'Completed'].map(status => `
+                                <li>
+                                    <button type="button" class="dropdown-item d-flex align-items-center gap-2 status-option ${status === task.status ? "active" : ""}"
+                                            data-task-id="${task.taskId}" data-project-id="${task.projectId}" data-status="${status}">
+                                        <span class="status-dot" style="background-color:${statusColors[status]};"></span>
+                                        ${status.replace("_", " ")}
+                                    </button>
+                                </li>
+                            `).join('')}
+                        </ul>
+                    </div>
+
+                    <div class="dropdown">
+                        <button id="Assignee_${task.taskId}" class="btn btn-sm d-flex align-items-center gap-2 px-2 py-1 rounded-2 glass text-light border-0"
+                                type="button" data-bs-toggle="dropdown" aria-expanded="false" style="font-size: 0.8rem;">
+                            <span id="Assignee-span-${task.taskId}">${task.assignee ? task.assignee.personName : "Unassigned"}</span>
+                            <i class="fas fa-user ms-1 small" aria-hidden="true"></i>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-dark glass border-0 shadow-sm">
+                             ${task.project.projectMembers.map(person => `
+                                <li>
+                                    <button type="button" class="dropdown-item d-flex align-items-center gap-2 assignee-option ${task.assignee?.id === person.memberId ? "active" : ""}"
+                                            data-task-id="${task.taskId}" data-project-id="${task.projectId}" data-assignee-id="${person.memberId}"
+                                            id="assignee-name-${person.memberId}">
+                                        ${person.member.personName}
+                                    </button>
+                                </li>
+                            `).join('')}
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        `;
+}

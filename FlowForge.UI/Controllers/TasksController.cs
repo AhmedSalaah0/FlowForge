@@ -16,7 +16,7 @@ namespace FlowForge.UI.Controllers
     public class TasksController(IProjectService projectService, ITaskService taskService, IProjectMemberService projectMemberService, IReorderTaskService reorderTaskService, ILogger<TasksController> logger, UserManager<ApplicationUser> userManager) : Controller
     {
 
-        [HttpGet]
+        [HttpGet("Tasks")]
         public async Task<IActionResult> Tasks(Guid projectId)
         {
             var user = await userManager.GetUserAsync(User);
@@ -33,7 +33,7 @@ namespace FlowForge.UI.Controllers
                     return BadRequest("Error");
                 }
 
-                ViewBag.projectId = projectId;
+                ViewBag.ProjectId = projectId;
                 var project = await projectService.GetProjectById(user.Id, projectId);
                 var members = project.ProjectMembers
                     .Where(pm => pm.MembershipStatus == MembershipStatus.ACCEPTED)
@@ -44,26 +44,20 @@ namespace FlowForge.UI.Controllers
             }
             catch (Exception ex)
             {
-                if (ex.Message == "Join_Allowed")
-                {
-                    return View("~/Views/Projects/JoinProject.cshtml", projectId);
-                }
-                return Forbid();
-            }   
+                logger.LogError(ex, "Error fetching tasks for project {ProjectId}", projectId);
+                return StatusCode(500, "Internal server error");
+            }
         }
 
         [HttpGet]
-        [Route("Create")]
-        public IActionResult Task(Guid projectId, Guid sectionId)
+        public IActionResult Task(TaskAddRequest taskAddRequest)
         {
-            ViewBag.projectId = projectId;
-            ViewBag.sectionId = sectionId;
-            return View("AddTask");
+            return View("AddTask", taskAddRequest);
         }
 
         [HttpPost]
         [Route("Create")]
-        public async Task<IActionResult> Task(TaskAddRequest taskAddRequest)
+        public async Task<IActionResult> AddTask(TaskAddRequest taskAddRequest)
         {
             if (!ModelState.IsValid)
             {

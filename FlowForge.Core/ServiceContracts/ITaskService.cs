@@ -16,5 +16,6 @@ namespace FlowForge.Core.ServiceContracts
         Task<bool> UnScheduleTask(Guid taskId, Guid projectId, Guid userId);
         Task<TaskResponse> AssignTask(AssignTaskRequest assignTask); 
         Task MoveTask(Guid userId, MoveTaskRequest request);
+        Task<IEnumerable<TaskResponse>> GetTasksForSection(Guid userId, Guid projectId, Guid sectionId, int page, int pageSize);
     }
 }

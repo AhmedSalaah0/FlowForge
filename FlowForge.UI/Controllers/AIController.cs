@@ -19,13 +19,33 @@ namespace FlowForge.UI.Controllers
 
         [HttpPost]
         [Route("Refine")]
+        [IgnoreAntiforgeryToken]
         public async Task<IActionResult> Refine([FromBody] AIRequest request)
         {
+            if (request == null)
+            {
+                Console.WriteLine("Received AI Request: request body was null or invalid JSON.");
+                return BadRequest("Invalid request body");
+            }
+            Console.WriteLine($"Received AI Request: ProjectId={request.ProjectId}, Message={request.Message}");
+            
             var user = await _userManager.GetUserAsync(User);
-            if (user == null) return Unauthorized();
+            if (user == null) 
+            {
+                Console.WriteLine("User not found");
+                return Unauthorized();
+            }
 
-            var response = await _aiService.ProcessPrompt(request.ProjectId, user.Id, request.Message);
-            return Ok(response);
+            try 
+            {
+                var response = await _aiService.ProcessPrompt(request.ProjectId, user.Id, request.Message);
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error in AI Service: {ex.Message}");
+                return StatusCode(500, ex.Message);
+            }
         }
     }
 

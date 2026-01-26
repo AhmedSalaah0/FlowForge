@@ -26,19 +26,19 @@
         </h1>
     </div>
 
-    <div class="card bg-dark text-light border border-secondary shadow-sm rounded-3">
+    <div class="card border border-secondary shadow-sm rounded-3">
         <div class="card-body p-4">
             <form asp-action="ChangeEmail" method="post">
 
                 <div class="mb-3">
                     <label asp-for="CurrentEmail" class="form-label">Current Email</label>
-                    <input asp-for="CurrentEmail" class="form-control bg-dark text-light border-secondary" type="text" readonly />
+                    <input asp-for="CurrentEmail" class="form-control" type="text" readonly />
                     <span asp-validation-for="CurrentEmail" class="text-danger"></span>
                 </div>
 
                 <div class="mb-3">
                     <label asp-for="NewEmail" class="form-label">New Email</label>
-                    <input asp-for="NewEmail" class="form-control bg-dark text-light border-secondary" type="text" />
+                    <input asp-for="NewEmail" class="form-control" type="text" />
                     <span asp-validation-for="NewEmail" class="text-danger"></span>
                 </div>
 

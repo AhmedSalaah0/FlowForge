@@ -37,7 +37,7 @@
         })
         .catch(error => {
             console.error('Failed to load user data:', error);
-            if (notificationMenu) {
+            if (typeof notificationMenu !== 'undefined' && notificationMenu) {
                 notificationMenu.innerHTML = '<div class="text-center text-secondary py-2">Failed to load user data</div>';
             }
         });

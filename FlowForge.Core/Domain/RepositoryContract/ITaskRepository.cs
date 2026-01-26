@@ -9,6 +9,7 @@ public interface ITaskRepository
 {
     Task<ProjectTask> CreateTask(ProjectTask task);
     Task<List<ProjectSection>> GetTasks(Guid userId ,Guid ProjectId);
+    Task<List<ProjectTask>> GetTasksForSection(Guid sectionId, int skip, int take);
     Task<ProjectTask?> GetTaskById(Guid? ProjectId, Guid? taskId, bool track = true);
     Task<ProjectTask?> UpdateTask(ProjectTask task);
     Task<IEnumerable<ProjectTask>> GetCompletedTasks();

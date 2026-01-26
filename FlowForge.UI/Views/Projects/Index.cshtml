@@ -59,9 +59,11 @@
                 <div class="d-flex flex-wrap gap-3">
                     @foreach (var project in projectData)
                     {
-                        <div class="card text-white shadow-sm border-0 fade-in"
-                             style="background-color: @project.SelectedColor; min-width: 200px; width: fit-content;">
-                            <div class="card-body d-flex flex-column justify-content-between">
+                        <div class="card glass text-white fade-in position-relative overflow-hidden"
+                             style="min-width: 200px; width: fit-content; border-left: 4px solid @project.SelectedColor;">
+                             <div class="position-absolute top-0 start-0 w-100 h-100"
+                                  style="background: @project.SelectedColor; opacity: 0.1; z-index: 0;"></div>
+                             <div class="card-body d-flex flex-column justify-content-between position-relative" style="z-index: 1;">
                                 <h5 class="card-title text-left mb-3">
                                     <a asp-controller="Tasks"
                                        asp-action="Tasks"

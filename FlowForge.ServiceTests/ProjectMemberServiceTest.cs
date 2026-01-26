@@ -80,7 +80,7 @@ namespace FlowForge.ServiceTests
             var act = async () => await projectMemberService.SendJoinRequest(new ProjectJoinRequest
             {
                 ProjectId = member.ProjectId,
-                AddedUserId = member.MemberId != Guid.Empty ?  member.MemberId : Guid.NewGuid(),
+                AddedUserId = member.MemberId ?? Guid.Empty,
                 AddingUserId = Guid.NewGuid(),
                 MemberRole = member.MemberRole
             });
