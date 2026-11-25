@@ -155,5 +155,20 @@ namespace FlowForge.Core.Services
 
             return await notificationRepository.DeleteAllUserProjectNotifications(userId, projectId);
         }
+
+        public async Task NotifyBoardChanged(Guid projectId)
+        {
+            if (projectId == Guid.Empty) return;
+
+            try
+            {
+                await hubContext.Clients.Group($"project-{projectId}")
+                    .SendAsync("BoardChanged", new { projectId });
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"Error broadcasting BoardChanged: {ex.Message}");
+            }
+        }
     }
 }

@@ -4,75 +4,73 @@ using FlowForge.Core.ServiceContracts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using System.Threading.Tasks;
 
-namespace FlowForge.UI.Controllers
+namespace FlowForge.UI.Controllers;
+
+[Controller]
+[Route("[controller]")]
+[Authorize]
+public class SectionsController(
+    UserManager<ApplicationUser> userManager,
+    ISectionService sectionService,
+    INotificationService notificationService) : Controller
 {
-    [Controller]
-    [Route("[controller]")]
-    [Authorize]
-    public class SectionsController(UserManager<ApplicationUser> userManager, ISectionService sectionService) : Controller
+    [HttpPost]
+    [HttpPost("Create")]
+    public async Task<IActionResult> AddSection([FromBody] SectionAddRequest sectionAddRequest)
     {
-        private readonly UserManager<ApplicationUser> _userManager = userManager;
-        private readonly ISectionService _sectionService = sectionService;
-        [HttpPost]
-        public async Task<IActionResult> AddSection(SectionAddRequest sectionAddRequest)
+        var user = await userManager.GetUserAsync(User);
+        if (user is null)
         {
-            if (!ModelState.IsValid)
-            {
-                ModelState.AddModelError("Add Section", "Invalid Model State");
-                return RedirectToAction("Tasks", "Tasks", new { projectId = sectionAddRequest.ProjectId });
-            }
-
-            var user = await _userManager.GetUserAsync(User);
-
-            if (user is null)
-            {
-                return Unauthorized("User not Found");
-            }
-
-            sectionAddRequest.CreatedBy = user;
-            var result = await _sectionService.AddSection(user.Id, sectionAddRequest);
-            if (result is null)
-            {
-                ModelState.AddModelError("Add Section", "Failed to add section");
-            }
-            return RedirectToAction("Tasks", "Tasks", new { projectId = sectionAddRequest.ProjectId});
+            return Unauthorized(new { error = "User not found" });
+        }
+        if (sectionAddRequest == null || !ModelState.IsValid || string.IsNullOrWhiteSpace(sectionAddRequest.SectionName))
+        {
+            return BadRequest(new { error = "Section name is required." });
         }
 
-        [HttpPost("DeleteSection")]
-        public async Task<IActionResult> DeleteSection(Guid sectionId, Guid projectId)
-        {
-            if (sectionId == Guid.Empty || projectId == Guid.Empty)
-            {
-                ModelState.AddModelError("Delete Section", "Invalid Section or Project ID");
-                return RedirectToAction("Tasks", "Tasks", new { projectId });
-            }
-            var user = await _userManager.GetUserAsync(User);
-            if (user is null)
-            {
-                return Unauthorized("User not Found");
-            }
+        sectionAddRequest.SectionName = sectionAddRequest.SectionName.Trim();
+        sectionAddRequest.CreatedBy = user;
+        var result = await sectionService.AddSection(user.Id, sectionAddRequest);
+        await notificationService.NotifyBoardChanged(sectionAddRequest.ProjectId);
+        return Ok(new { sectionId = result.SectionId, sectionName = result.SectionName, projectId = result.ProjectId });
+    }
 
-            await _sectionService.DeleteSection(user.Id, sectionId);
-            return RedirectToAction("Tasks", "Tasks", new { projectId });
-        }
-            
-        [HttpPost]
-        [Route("[action]")]
-        public async Task<IActionResult> EditSectionName([FromBody] SectionUpdateRequest sectionUpdateRequest)
+    [HttpPost("DeleteSection")]
+    [HttpPost("Delete")]
+    public async Task<IActionResult> DeleteSection([FromBody] DeleteSectionJsonRequest request)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user is null)
         {
-            if (!ModelState.IsValid)
-            {
-                return BadRequest(ModelState);
-            }
-            var user = await _userManager.GetUserAsync(User);
-            if (user is null)
-            {
-                return Unauthorized("User not Found");
-            }
-            await _sectionService.EditSectionName(user.Id, sectionUpdateRequest);
-            return Ok(new { success = true, message = "Section name updated successfully." });
+            return Unauthorized(new { error = "User not found" });
         }
+        if (request == null || request.SectionId == Guid.Empty || request.ProjectId == Guid.Empty)
+        {
+            return BadRequest(new { error = "Invalid section or project ID" });
+        }
+
+        await sectionService.DeleteSection(user.Id, request.SectionId);
+        await notificationService.NotifyBoardChanged(request.ProjectId);
+        return Ok(new { success = true });
+    }
+
+    [HttpPost("EditSectionName")]
+    public async Task<IActionResult> EditSectionName([FromBody] SectionUpdateRequest sectionUpdateRequest)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user is null)
+        {
+            return Unauthorized(new { error = "User not found" });
+        }
+        if (sectionUpdateRequest == null || !ModelState.IsValid || string.IsNullOrWhiteSpace(sectionUpdateRequest.SectionName))
+        {
+            return BadRequest(new { error = "Invalid section ID or name" });
+        }
+
+        sectionUpdateRequest.SectionName = sectionUpdateRequest.SectionName.Trim();
+        var updated = await sectionService.EditSectionName(user.Id, sectionUpdateRequest);
+        await notificationService.NotifyBoardChanged(sectionUpdateRequest.ProjectId);
+        return Ok(new { success = true, sectionId = updated.SectionId, sectionName = updated.SectionName });
     }
 }

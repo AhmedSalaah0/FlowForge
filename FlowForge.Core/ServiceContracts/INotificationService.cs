@@ -18,5 +18,6 @@ namespace FlowForge.Core.ServiceContracts
         Task<bool> DeleteNotification(Guid notificationId, Guid userId);
         Task<bool> DeleteAllNotifications(Guid userId);
         Task<bool> DeleteAllUserProjectNotifications(Guid userId, Guid projectId);
+        Task NotifyBoardChanged(Guid projectId);
     }
 }

@@ -1,5 +1,6 @@
 using FlowForge.Core.Domain.Entities;
 using FlowForge.Core.Domain.RepositoryContract;
+using FlowForge.Core.DTO;
 using FlowForge.Core.Enums;
 using FlowForge.Infrastructure.DatabaseContext;
 using Microsoft.EntityFrameworkCore;
@@ -17,9 +18,92 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
         return task;
     }
 
-    public async Task<IEnumerable<ProjectTask>> GetCompletedTasks()
+    public async Task<TaskBoardViewModel?> GetProjectBoardAsync(Guid projectId)
     {
-        return await _context.Tasks.Where(temp => temp.Status == ProjectTaskStatus.Completed).ToListAsync();
+        var project = await _context.Projects
+            .AsNoTracking()
+            .Where(p => p.ProjectId == projectId)
+            .Select(p => new
+            {
+                p.ProjectId,
+                p.ProjectTitle,
+                p.SelectedColor,
+                p.ProjectVisibility,
+                Members = p.ProjectMembers
+                    .Where(pm => pm.MembershipStatus == MembershipStatus.ACCEPTED || pm.MemberRole == ProjectRole.Creator)
+                    .Select(pm => new BoardMemberDto
+                    {
+                        MemberId = pm.MemberId ?? Guid.Empty,
+                        PersonName = pm.Member != null ? (pm.Member.PersonName ?? pm.Member.Email ?? "Member") : "Member",
+                        Email = pm.Member != null ? (pm.Member.Email ?? string.Empty) : string.Empty,
+                        Role = pm.MemberRole.ToString()
+                    })
+                    .ToList()
+            })
+            .FirstOrDefaultAsync();
+
+        if (project == null)
+        {
+            return null;
+        }
+
+        var sections = await _context.Sections
+            .AsNoTracking()
+            .Where(s => s.ProjectId == projectId)
+            .OrderBy(s => s.SectionName)
+            .ThenBy(s => s.SectionId)
+            .Select(s => new BoardSectionDto
+            {
+                SectionId = s.SectionId,
+                SectionName = s.SectionName ?? "Untitled"
+            })
+            .ToListAsync();
+
+        var memberNames = project.Members
+            .Where(m => m.MemberId != Guid.Empty)
+            .ToDictionary(m => m.MemberId, m => m.PersonName);
+
+        var tasks = await _context.Tasks
+            .AsNoTracking()
+            .Where(t => t.ProjectId == projectId)
+            .OrderBy(t => t.Order == null)
+            .ThenBy(t => t.Order)
+            .ThenBy(t => t.CreatedAt)
+            .ThenBy(t => t.TaskId)
+            .Select(t => new BoardTaskDto
+            {
+                TaskId = t.TaskId,
+                SectionId = t.SectionId,
+                Title = t.Title ?? string.Empty,
+                Description = t.Description,
+                Status = t.Status.ToString(),
+                Order = t.Order,
+                AssigneeId = t.AssigneeId,
+                AssigneeName = t.AssigneeId.HasValue && memberNames.ContainsKey(t.AssigneeId.Value)
+                    ? memberNames[t.AssigneeId.Value]
+                    : null,
+                ScheduleDateTime = t.ScheduleDateTime.HasValue
+                    ? DateTime.SpecifyKind(t.ScheduleDateTime.Value, DateTimeKind.Utc)
+                    : null,
+                IsRecurring = t.IsRecurring,
+                RecurringInterval = t.RecurringInterval,
+                CreatedById = t.CreatedById,
+                CreatedAt = t.CreatedAt.HasValue
+                    ? DateTime.SpecifyKind(t.CreatedAt.Value, DateTimeKind.Utc)
+                    : null
+            })
+            .ToListAsync();
+
+        return new TaskBoardViewModel
+        {
+            ProjectId = project.ProjectId,
+            ProjectTitle = project.ProjectTitle ?? "Untitled Project",
+            SelectedColor = project.SelectedColor ?? "#5e6ad2",
+            Visibility = project.ProjectVisibility.ToString(),
+            Members = project.Members,
+            Sections = sections,
+            Tasks = tasks
+        };
     }
     public async Task<ProjectTask?> GetTaskById(Guid? groupId, Guid? taskId, bool track)
     {

@@ -1,306 +1,92 @@
-@model IEnumerable<SectionWithTasksResponse>
+@using System.Text.Encodings.Web
+@using System.Text.Json
+@model TaskBoardViewModel
 @{
-    ViewBag.Title = "Tasks";
-    var projectId = ViewBag.ProjectId;
+    ViewBag.Title = Model.ProjectTitle;
+    var jsonOptions = new JsonSerializerOptions
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = JavaScriptEncoder.Default
+    };
+    var serializedBoard = JsonSerializer.Serialize(Model, jsonOptions);
 }
 
-<div class="container mt-4">
-    <div class="mb-4 border-bottom border-secondary pb-2">
-        <div class="d-flex justify-content-between align-items-center">
-            <h1 class="h3 text-light d-flex align-items-center gap-2 m-0">
-                <i class="fas fa-columns"></i> Tasks Board
-            </h1>
+<script type="application/json" id="board-data">@Html.Raw(serializedBoard)</script>
 
-            <button id="ai-generate-btn" class="btn btn-outline-info btn-sm d-flex align-items-center gap-2">
-                <i class="fas fa-robot"></i>
-                Generate Tasks with AI
-            </button>
+<div class="ff-board-wrap">
+    <div id="boardRoot"></div>
+</div>
 
-
-            <div class="dropdown" data-bs-display="static">
-                <button class="btn btn-outline-info btn-sm @(ViewBag.Visibility == ProjectVisibility.Public ? "text-success" : "text-danger")" type="button"
-                        data-bs-toggle="dropdown" aria-expanded="false">
-                    @ViewBag.Visibility
-                </button>
-
-                <ul class="dropdown-menu dropdown-menu-dark dropdown-menu-end" aria-labelledby="taskMenuButton">
-    @foreach (var visibility in Enum.GetValues(typeof(ProjectVisibility)).Cast<ProjectVisibility>())
-    {
-        <li>
-            <form asp-controller="Projects" asp-action="ChangeVisibility" method="post">
-                <input type="hidden" name="ProjectId" value="@ViewBag.projectId" />
-                <input type="hidden" name="ProjectVisibility" value="@visibility" />
-                <button type="submit" class="dropdown-item @(visibility == ProjectVisibility.Public ? "text-success" : "text-danger")">
-                    @visibility.ToString()
-                </button>
-            </form>
-        </li>
-    }
-</ul>
-            </div>
-        </div>
-
-        <p class="text-light mb-0">Manage your project tasks by sections</p>
+<!-- Members Popover -->
+<div class="smart-popover" id="boardMembersPopover" style="width:min(300px, calc(100vw - 16px));">
+    <div class="notif-header-bar">
+        <span style="font-size:12px; font-weight:600;">Project Members</span>
+        <a id="boardInviteLink" asp-controller="ProjectMembers" asp-action="JoinRequest" asp-route-projectId="@Model.ProjectId"
+           class="jump-link" style="display:none;">+ Invite</a>
     </div>
+    <div id="boardMembersList" style="max-height:280px; overflow-y:auto;"></div>
+</div>
 
-
-    @if (!ViewData.ModelState.IsValid)
-    {
-        foreach (var error in ViewData.ModelState.Values.SelectMany(v => v.Errors))
-        {
-            <div class="alert alert-danger">@error.ErrorMessage</div>
-        }
-    }
-
-    @if (ViewBag.Members != null)
-    {
-        <div class="dropdown mb-4">
-            <button class="btn btn-outline-info dropdown-toggle d-flex align-items-center gap-2 fade-in" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-                <i class="fas fa-users"></i>
-                Project Members
-            </button>
-
-            <ul class="dropdown-menu dropdown-menu-dark p-2 shadow" style="min-width: 250px;">
-                @foreach (var member in ViewBag.Members)
-                {
-                    <li class="dropdown-item d-flex align-items-center justify-content-between gap-2 px-2 py-2 rounded-2">
-                        <div class="d-flex align-items-center gap-2">
-                            <div class="avatar bg-info text-white fw-semibold rounded-circle d-flex align-items-center justify-content-center"
-                                 style="width: 28px; height: 28px; font-size: 0.8rem;">
-                                @member.Member.PersonName?[0].ToString().ToUpper()
-                            </div>
-                            <div class="lh-sm">
-                                <div class="fw-medium text-light" style="font-size: 0.85rem;">
-                                    @member.Member.PersonName
-                                </div>
-                                <div class="text-info" style="font-size: 0.75rem;">
-                                    @member.MemberRole
-                                </div>
-                            </div>
-                        </div>
-
-                        @if(member.MemberRole != ProjectRole.Creator)
-                        {
-                            <form asp-controller="ProjectMembers"
-                                  asp-action="RemoveMember"
-                                  asp-route-projectId="@projectId"
-                                  asp-route-memberId="@member.Member.Id"
-                                  method="post" class="d-inline m-0">
-                                <button type="submit" class="btn btn-outline-danger btn-sm" title="Remove Member">
-                                    <i class="fas fa-user-minus"></i>
-                                </button>
-                            </form>
-                        }
-                    </li>
-                }
-            </ul>
-        </div>
-    }
-
-    <div class="d-flex flex-wrap gap-4 align-items-start justify-content-center pb-3">
-        @foreach (var s in Model)
-        {
-            <div class="card glass text-white p-3 fade-in" style="min-width: 350px; max-width: 400px; flex: 1 1 350px;">
-                <div class="d-flex justify-content-between align-items-center mb-3 border-bottom border-secondary pb-2">
-                    <h5 class="text-info m-0 editable-section" data-section-id="@s.SectionId" data-project-id="@s.ProjectId">
-                        @s.SectionName
-                    </h5>
-
-                    <form asp-controller="Sections" asp-action="DeleteSection" method="post" class="m-0">
-                        @Html.AntiForgeryToken()
-                        <input type="hidden" name="sectionId" value="@s.SectionId" />
-                        <input type="hidden" name="projectId" value="@s.ProjectId" />
-                        <button type="submit" class="btn btn-sm btn-outline-danger border-0" title="Delete Section">
-                            <i class="fas fa-trash-alt"></i>
-                        </button>
-                    </form>
-                </div>
-
-                <div class="task-list" id="section-@s.SectionId" data-section-id="@s.SectionId" data-project-id="@s.ProjectId">
-
-                    @foreach (var task in s.Tasks.OrderBy(o => o.Order).ThenBy(o => o.Status))
-                    {
-                        <div class="task-card mb-3 p-3 text-light position-relative fade-in" data-task-id="@task.TaskId">
-                            <div class="d-flex justify-content-between align-items-start">
-                                <div class="form-check mt-1">
-                                    <input class="form-check-input" type="checkbox"
-                                           id="taskCheck_@task.TaskId"
-                                           data-status="@task.Status.ToString()"
-                                           data-project-id = "@task.ProjectId"
-                                           data-task-id="@task.TaskId"
-                                           @(task.Status == ProjectTaskStatus.Completed ? "checked" : "") />
-                                </div>
-
-                                <div class="ms-2 flex-grow-1">
-                                    <div class="fw-semibold @(task.Status == ProjectTaskStatus.Completed ? "text-decoration-line-through text-secondary" : "")">
-                                        @task.Title
-                                    </div>
-
-                                    @if (!string.IsNullOrWhiteSpace(task.Description))
-                                    {
-                                        <div class="small text-secondary">@task.Description</div>
-                                    }
-
-                                    @if (task.ScheduleDateTime.HasValue)
-                                    {
-                                        <div class="small text-warning mt-1">
-                                            <i class="fas fa-clock me-1"></i>@task.ScheduleDateTime?.ToString("dd MMM yyyy hh:mm tt")
-                                        </div>
-                                    }
-                                </div>
-
-                            <div class="dropdown ms-2" data-bs-display="static">
-                                <button class="btn btn-sm text-secondary" type="button" id="taskMenuButton-@task.TaskId"
-                                        data-bs-toggle="dropdown" aria-expanded="false">
-                                    <i class="fas fa-ellipsis-v"></i>
-                                </button>
-
-                                <ul class="dropdown-menu dropdown-menu-dark glass border-0 shadow" aria-labelledby="taskMenuButton-@task.TaskId">
-                                    <li>
-                                        <a class="dropdown-item"
-                                           asp-controller="Tasks" asp-action="EditTask"
-                                           asp-route-projectId="@task.ProjectId" asp-route-taskId="@task.TaskId">
-                                            <i class="fas fa-pen me-2"></i> Edit Task
-                                        </a>
-                                    </li>
-                                    <li>
-                                        <form asp-controller="Tasks" asp-action="DeleteTask" method="post" class="m-0">
-                                            @Html.AntiForgeryToken()
-                                            <input type="hidden" name="projectId" value="@task.ProjectId" />
-                                            <input type="hidden" name="taskId" value="@task.TaskId" />
-                                            <button type="submit" class="dropdown-item text-danger">
-                                                <i class="fas fa-trash-alt me-2"></i> Delete Task
-                                            </button>
-                                        </form>
-                                    </li>
-                                </ul>
-                            </div>
-
-                            </div>
-
-                            <div class="d-flex gap-2 mt-3">
-
-                                    <div class="dropdown" data-bs-display="static">
-                                    <button id="selectedStatus_@task.TaskId" class="btn btn-sm d-flex align-items-center gap-2 px-2 py-1 rounded-2 glass text-light border-0"
-                                            type="button"
-                                            data-bs-display="static"
-                                            data-bs-toggle="dropdown"
-                                            aria-expanded="false"
-                                            data-status="@task.Status.ToString()"
-                                            style="font-size: 0.8rem;">
-                                        <span class="status-dot"
-                                              style="width: 10px; height: 10px; border-radius: 50%; display: inline-block;
-                                              background-color:@(task.Status == ProjectTaskStatus.Pending ? "#ffc107" :
-                                                                task.Status == ProjectTaskStatus.In_Progress ? "#0d6efd" :
-                                                                task.Status == ProjectTaskStatus.Completed ? "#198754" : "#6c757d");">
-                                        </span>
-                                        <span class="fw-semibold">@task.Status.ToString().Replace("_", " ")</span>
-                                        <i class="fas fa-chevron-down ms-1 small"></i>
-                                    </button>
-
-                                        <ul class="dropdown-menu dropdown-menu-dark glass border-0 shadow-sm">
-                                        @foreach (var status in Enum.GetValues(typeof(ProjectTaskStatus)).Cast<ProjectTaskStatus>())
-                                        {
-                                            <li>
-                                                <button type="button"
-                                                        class="dropdown-item d-flex align-items-center gap-2 status-option @(status == task.Status ? "active" : "")"
-                                                        data-task-id="@task.TaskId"
-                                                        data-project-id ="@task.ProjectId"
-                                                        data-status="@status">
-                                                        <span class="status-dot" style="background-color:@(status == ProjectTaskStatus.Pending ? "#ffc107" :
-                                                                            status == ProjectTaskStatus.In_Progress ? "#0d6efd" :
-                                                                            status == ProjectTaskStatus.Completed ? "#198754" : "#6c757d");">
-                                                    </span>
-                                                    @status.ToString().Replace("_", " ")
-                                                </button>
-                                            </li>
-                                        }
-                                    </ul>
-                                </div>
-
-                                <div class="dropdown">
-                                    <button id="Assignee_@task.TaskId" class="btn btn-sm d-flex align-items-center gap-2 px-2 py-1 rounded-2 glass text-light border-0"
-                                            type="button"
-                                            data-bs-toggle="dropdown"
-                                            aria-expanded="false"
-                                            style="font-size: 0.8rem;">
-                                        <span id="Assignee-span-@task.TaskId">@(task.Assignee?.Member?.PersonName ?? "Unassigned")</span>
-                                        <i class="fas fa-user ms-1 small" aria-hidden="true"></i>
-                                    </button>
-
-                                        <ul class="dropdown-menu dropdown-menu-dark glass border-0 shadow-sm">
-                                        @foreach (var person in task.Project.ProjectMembers)
-                                        {
-                                            <li>
-                                                <button type="button"
-                                                        class="dropdown-item d-flex align-items-center gap-2 assignee-option @(task.Assignee?.MemberId == person.MemberId ? "active" : "")"
-                                                        data-task-id="@task.TaskId"
-                                                        data-project-id = "@task.ProjectId"
-                                                        data-assignee-id="@person.MemberId"
-                                                        data-old-assinee-id ="@task.AssigneeId"
-                                                         id="assignee-name-@person.MemberId">
-                                                    @person.Member.PersonName
-                                                </button>
-                                            </li>
-                                        }
-                                    </ul>
-                                </div>
-                            </div>
-                        </div>
-                    }
-                </div>
-
-                <a asp-controller="Tasks" asp-action="Task"
-                   asp-route-projectId="@projectId"
-                   asp-route-sectionId="@s.SectionId"
-                   class="btn btn-sm btn-outline-light w-100 mt-2 border-0 glass">
-                    <i class="fas fa-plus me-1"></i> Add Task
-                </a>
-            </div>
-        }
-
-        <div class="card glass text-white p-3 rounded-4 d-flex align-items-center justify-content-start fade-in"
-             style="min-width: 300px; flex: 0 0 auto;">
-            <form asp-controller="Sections" asp-action="AddSection" method="post" class="w-100">
-                <input type="hidden" name="ProjectId" value="@projectId" />
-                <div class="mb-2">
-                    <input name="SectionName" class="form-control bg-transparent text-white border-secondary" placeholder="New Section..." required />
-                </div>
-                <button type="submit" class="btn btn-outline-info w-100">
-                    <i class="fas fa-plus me-1"></i> Add Section
-                </button>
-            </form>
-        </div>
+<!-- Visibility Popover -->
+<div class="smart-popover" id="boardVisPopover" style="width:155px;">
+    <div class="pop-menu-list">
+        <button type="button" class="pop-item" data-vis="Public">Public</button>
+        <button type="button" class="pop-item" data-vis="Private">Private</button>
     </div>
 </div>
 
-<div id="ai-modal" class="modal fade" tabindex="-1" aria-labelledby="aiModalLabel" aria-hidden="true" data-project-id="@projectId">
-    <div class="modal-dialog modal-dialog-centered modal-lg">
-        <div class="modal-content glass text-white border border-secondary rounded-4">
-            <div class="modal-header border-secondary">
-                <h5 class="modal-title d-flex align-items-center gap-2">
-                    <i class="fas fa-robot text-info"></i>
-                    AI Task Assistant <span class="badge bg-warning text-dark">Beta</span>
-                </h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-
-            <div class="modal-body" style="max-height: 60vh; overflow-y: auto;">
-                <div id="ai-chat" class="d-flex flex-column gap-3"></div>
-            </div>
-
-            <div class="modal-footer border-secondary">
-                <div class="input-group">
-                    <input id="ai-input" type="text" class="form-control bg-secondary text-white border-0"
-                           placeholder="Describe your project idea or answer the AI..." />
-                    <button id="ai-send" class="btn btn-info text-dark fw-semibold">
-                        <i class="fas fa-paper-plane me-1"></i> Send
-                    </button>
+<!-- New Task Modal -->
+<div class="ff-modal-backdrop" id="newTaskModal">
+    <div class="ff-modal-box">
+        <div class="ff-modal-head">
+            <span>New Task</span>
+            <button type="button" class="ff-icon-btn" id="newTaskCloseBtn" aria-label="Close">×</button>
+        </div>
+        <form id="newTaskForm">
+            <div class="ff-modal-body">
+                <div class="ff-field">
+                    <label class="ff-label" for="newTaskSectionSelect">Section</label>
+                    <select class="ff-select" id="newTaskSectionSelect" required></select>
                 </div>
+                <div class="ff-field">
+                    <label class="ff-label" for="newTaskTitleInput">Title</label>
+                    <input class="ff-input" id="newTaskTitleInput" placeholder="What needs to be done?" required maxlength="250" />
+                </div>
+                <div class="ff-field" style="margin-bottom:0;">
+                    <label class="ff-label" for="newTaskDescInput">Description</label>
+                    <textarea class="ff-textarea" id="newTaskDescInput" rows="3" placeholder="Optional notes..."></textarea>
+                </div>
+            </div>
+            <div class="ff-modal-foot">
+                <button type="button" class="ff-btn-ghost" id="newTaskCancelBtn">Cancel</button>
+                <button type="submit" class="ff-btn-primary">Create Task</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- AI Modal (Preview & Apply upgraded in Phase 5) -->
+<div class="ff-modal-backdrop" id="ai-modal" data-project-id="@Model.ProjectId">
+    <div class="ff-modal-box wide">
+        <div class="ff-modal-head">
+            <span style="display:flex; align-items:center; gap:8px;">
+                <span style="color:var(--accent);">✦</span> AI Task Assistant
+            </span>
+            <button type="button" class="ff-icon-btn" id="aiCloseBtn" aria-label="Close">×</button>
+        </div>
+        <div class="ff-modal-body" style="max-height:58vh;">
+            <div id="ai-chat" style="display:flex; flex-direction:column; gap:10px;"></div>
+        </div>
+        <div class="ff-modal-foot" style="justify-content:space-between;">
+            <div style="display:flex; gap:8px; width:100%;">
+                <input id="ai-input" type="text" class="ff-input" placeholder="Describe tasks or changes you want to plan..." />
+                <button type="button" id="ai-send" class="ff-btn-primary">Generate</button>
             </div>
         </div>
     </div>
 </div>
 
-<script src="~/scripts/tasks-board.js"></script>
-<script src="~/scripts/AiChat.js"></script>
+@section Scripts {
+    <script src="~/scripts/tasks-board.js"></script>
+    <script src="~/scripts/AiChat.js"></script>
+}

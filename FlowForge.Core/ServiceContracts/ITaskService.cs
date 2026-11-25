@@ -7,12 +7,13 @@ namespace FlowForge.Core.ServiceContracts
     {
         Task<TaskResponse> AddTask(Guid userId, TaskAddRequest? task);
         Task<IEnumerable<SectionWithTasksResponse>?> GetAllProjectTasks(Guid userId, Guid projectId);
+        Task<TaskBoardViewModel> GetProjectBoardAsync(Guid userId, Guid projectId);
         Task<TaskResponse?> GetTaskById(Guid? projectId, Guid? taskId, bool track = true);
         Task<TaskResponse?> UpdateTask(TaskUpdateRequest? task);
-        Task<IEnumerable<TaskResponse>?> GetAllCompletedTask(Guid userId);
         Task<bool> DeleteTask(Guid userId, Guid projectId, Guid taskId);
         Task<bool> UpdateTaskStatus(TaskUpdateStatus taskUpdateStatus, Guid userId);
         Task<bool> ScheduleTask(ScheduleTaskRequest request);
+        Task<TaskResponse> ScheduleTaskJsonAsync(Guid userId, ScheduleTaskJsonRequest request);
         Task<bool> UnScheduleTask(Guid taskId, Guid projectId, Guid userId);
         Task<TaskResponse> AssignTask(AssignTaskRequest assignTask); 
         Task MoveTask(Guid userId, MoveTaskRequest request);

@@ -1,340 +1,308 @@
 using FlowForge.Core.Domain.IdentityEntities;
+using FlowForge.Core.Domain.RepositoryContract;
 using FlowForge.Core.DTO;
-using FlowForge.Core.Enums;
+using FlowForge.Core.Exceptions;
 using FlowForge.Core.ServiceContracts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
 
-namespace FlowForge.UI.Controllers
+namespace FlowForge.UI.Controllers;
+
+[Controller]
+[Route("[controller]")]
+[Authorize]
+public class TasksController(
+    IProjectService projectService,
+    ITaskService taskService,
+    ITaskRepository taskRepository,
+    IReorderTaskService reorderTaskService,
+    INotificationService notificationService,
+    ILogger<TasksController> logger,
+    UserManager<ApplicationUser> userManager) : Controller
 {
-    [Controller]
-    [Route("[controller]")]
-    [Authorize]
-    public class TasksController(IProjectService projectService, ITaskService taskService, IProjectMemberService projectMemberService, IReorderTaskService reorderTaskService, ILogger<TasksController> logger, UserManager<ApplicationUser> userManager) : Controller
+    [HttpGet("Tasks")]
+    public async Task<IActionResult> Tasks(Guid projectId)
     {
-
-        [HttpGet("Tasks")]
-        public async Task<IActionResult> Tasks(Guid projectId)
+        var user = await userManager.GetUserAsync(User);
+        if (user == null)
         {
-            var user = await userManager.GetUserAsync(User);
-            if (user == null)
-            {
-                return BadRequest("User not found");
-            }
-
-            try
-            {
-                ViewBag.ProjectId = projectId;
-                var tasks = await taskService.GetAllProjectTasks(user.Id, projectId);
-                if (tasks == null)
-                {
-                    return BadRequest("Error");
-                }
-
-                var project = await projectService.GetProjectById(user.Id, projectId);
-                var members = project.ProjectMembers
-                    .Where(pm => pm.MembershipStatus == MembershipStatus.ACCEPTED)
-                    .ToList();
-                ViewBag.Visibility = project.ProjectVisibility;
-                ViewBag.members = members;
-                return View(tasks);
-            }
-            catch (UnauthorizedAccessException ex) when (ex.Message.Contains("Join_Allowed"))
-            {
-                return View("~/Views/Projects/JoinProject.cshtml", projectId);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return Forbid();
-            }
-            catch (KeyNotFoundException)
-            {
-                return NotFound();
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Error fetching tasks for project {ProjectId}", projectId);
-                return StatusCode(500, "Internal server error");
-            }
+            return Unauthorized("User not found");
         }
 
-        [HttpGet]
-        public IActionResult Task(TaskAddRequest taskAddRequest)
+        try
         {
-            return View("AddTask", taskAddRequest);
+            var board = await taskService.GetProjectBoardAsync(user.Id, projectId);
+            return View(board);
+        }
+        catch (PublicProjectJoinAllowedException)
+        {
+            return View("~/Views/Projects/JoinProject.cshtml", projectId);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error fetching board for project {ProjectId}", projectId);
+            return StatusCode(500, "Internal server error");
+        }
+    }
+
+    [HttpGet("Board")]
+    public async Task<IActionResult> Board(Guid projectId)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user == null)
+        {
+            return Unauthorized(new { error = "User not found" });
         }
 
-        [HttpPost]
-        [Route("Create")]
-        public async Task<IActionResult> AddTask(TaskAddRequest taskAddRequest)
+        var board = await taskService.GetProjectBoardAsync(user.Id, projectId);
+        return Json(board);
+    }
+
+    [HttpPost("Create")]
+    public async Task<IActionResult> AddTask([FromBody] TaskAddRequest taskAddRequest)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user == null)
         {
-            if (!ModelState.IsValid)
-            {
-                return BadRequest();
-            }
-            var user = await userManager.GetUserAsync(User);
-            if (user == null)
-            {
-                return Unauthorized("User not found");
-            }
-            await taskService.AddTask(user.Id, taskAddRequest);
-            return RedirectToAction("Tasks", new
-            {
-                projectId = taskAddRequest.ProjectId
-            });
+            return Unauthorized(new { error = "User not found" });
+        }
+        if (taskAddRequest == null || !ModelState.IsValid)
+        {
+            return BadRequest(new { error = "Invalid task request" });
         }
 
-        [HttpGet]
-        [Route("ScheduleTask")]
-        public async Task<IActionResult> ScheduleTask(Guid taskId, Guid projectId)
+        var created = await taskService.AddTask(user.Id, taskAddRequest);
+        await notificationService.NotifyBoardChanged(taskAddRequest.ProjectId);
+
+        return Ok(new BoardTaskDto
         {
-            var user = await userManager.GetUserAsync(User);
-            if (user == null)
-            {
-                return Unauthorized("User not found");
-            }
-            var project = await projectService.GetProjectById(user.Id, projectId);
-            FlowForge.Core.Services.ProjectAccessGuard.RequireManager(project, user.Id);
+            TaskId = created.TaskId,
+            SectionId = created.SectionId,
+            Title = created.Title ?? string.Empty,
+            Description = created.Description,
+            Status = created.Status.ToString(),
+            Order = created.Order,
+            AssigneeId = created.Assignee?.MemberId,
+            AssigneeName = created.Assignee?.Member?.PersonName,
+            ScheduleDateTime = created.ScheduleDateTime.HasValue ? DateTime.SpecifyKind(created.ScheduleDateTime.Value, DateTimeKind.Utc) : null,
+            IsRecurring = created.IsRecurring,
+            RecurringInterval = created.RecurringInterval,
+            CreatedById = created.CreatedById,
+            CreatedAt = DateTime.UtcNow
+        });
+    }
 
-            var task = await taskService.GetTaskById(projectId, taskId);
-            if (task == null)
-            {
-                ModelState.AddModelError("", "Task not found");
-            }
-
-            var scheduleRequest = new ScheduleTaskRequest
-            {
-                TaskId = taskId,
-                ProjectId = projectId,
-                ScheduleDate = DateOnly.FromDateTime(DateTime.Today),
-                ScheduleTime = TimeOnly.FromDateTime(DateTime.Now.AddHours(1))
-            };
-
-            return View(scheduleRequest);
+    [HttpPost("Update")]
+    public async Task<IActionResult> UpdateTask([FromBody] TaskUpdateRequest taskUpdateRequest)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user == null)
+        {
+            return Unauthorized(new { error = "User not found" });
+        }
+        if (taskUpdateRequest == null || !ModelState.IsValid)
+        {
+            return BadRequest(new { error = "Invalid update request" });
         }
 
-        [HttpPost]
-        [Route("ScheduleTask")]
-        public async Task<IActionResult> ScheduleTask(ScheduleTaskRequest request)
+        taskUpdateRequest.MemberId = user.Id;
+        var updated = await taskService.UpdateTask(taskUpdateRequest);
+        if (updated == null)
         {
-            if (!ModelState.IsValid)
-            {
-                ViewBag.Errors = ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).ToList();
-                return View(request);
-            }
-            var user = await userManager.GetUserAsync(User);
-            if (user == null)
-            {
-                ModelState.AddModelError("", "User not found");
-                return View(request);
-            }
-            request.MemberId = user.Id;
-
-            bool scheduled = await taskService.ScheduleTask(request);
-
-            if (!scheduled)
-            {
-                ModelState.AddModelError("", "Failed to schedule the task. Please try again.");
-                return View(request);
-            }
-
-            TempData["SuccessMessage"] = "Task scheduled successfully!";
-
-            return RedirectToAction("Tasks", new { projectId = request.ProjectId });
+            return NotFound(new { error = "Task not found" });
         }
 
-        [HttpPost]
-        [Route("UnScheduleTask")]
-        public async Task<IActionResult> UnScheduleTask(Guid taskId, Guid projectId)
+        await notificationService.NotifyBoardChanged(taskUpdateRequest.ProjectId);
+        return Ok(new
         {
-            var user = await userManager.GetUserAsync(User);
-            if (user == null)
-            {
-                return Unauthorized("User not found");
-            }
-            bool unscheduled = await taskService.UnScheduleTask(taskId, projectId, user.Id);
+            taskId = updated.TaskId,
+            title = updated.Title ?? string.Empty,
+            description = updated.Description,
+            status = updated.Status.ToString()
+        });
+    }
 
-            if (!unscheduled)
-            {
-                TempData["ErrorMessage"] = "Failed to unschedule the task. Please try again.";
-                return RedirectToAction("Tasks", new { projectId });
-            }
-
-            TempData["SuccessMessage"] = "Task unscheduled successfully!";
-
-            return RedirectToAction("Tasks", new { projectId });
+    [HttpPost("Delete")]
+    public async Task<IActionResult> DeleteTask([FromBody] DeleteTaskJsonRequest request)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user == null)
+        {
+            return Unauthorized(new { error = "User not found" });
+        }
+        if (request == null || request.TaskId == Guid.Empty || request.ProjectId == Guid.Empty)
+        {
+            return BadRequest(new { error = "Invalid delete request" });
         }
 
-        [HttpPost]
-        [Route("delete")]
-        public async Task<IActionResult> DeleteTask(Guid projectId, Guid taskId)
+        var deleted = await taskService.DeleteTask(user.Id, request.ProjectId, request.TaskId);
+        if (!deleted)
         {
-            var user = await userManager.GetUserAsync(User);
-            if (user == null)
-            {
-                return Unauthorized("User not found");
-            }
-
-            bool DeleteSuccess = await taskService.DeleteTask(user.Id, projectId, taskId);
-            if (!DeleteSuccess)
-            {
-                TempData["ErrorMessage"] = "Task not found or could not be deleted.";
-                return RedirectToAction("Tasks", new { projectId });
-            }
-
-            return RedirectToAction("Tasks", new
-            {
-                projectId
-            });
+            return NotFound(new { error = "Task not found" });
         }
 
-        [HttpGet]
-        [Route("EditTask")]
-        public async Task<IActionResult> EditTask(Guid projectId, Guid taskId)
+        await notificationService.NotifyBoardChanged(request.ProjectId);
+        return Ok(new { success = true });
+    }
+
+    [HttpPost("Schedule")]
+    public async Task<IActionResult> ScheduleTask([FromBody] ScheduleTaskJsonRequest request)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user == null)
         {
-            var user = await userManager.GetUserAsync(User);
-            if (user == null)
-            {
-                return NotFound("User not found");
-            }
-            if (projectId == Guid.Empty || taskId == Guid.Empty)
-            {
-                ModelState.AddModelError("ProjectId", "Project ID cannot be empty");
-                return BadRequest(ModelState);
-            }
-
-            var project = await projectService.GetProjectById(user.Id, projectId);
-            if (project == null)
-            {
-                ModelState.AddModelError("ProjectId", "Project not found");
-                return BadRequest(ModelState);
-            }
-
-            var actor = FlowForge.Core.Services.ProjectAccessGuard.GetAcceptedMember(project.ProjectMembers, user.Id);
-            if (actor == null || (actor.MemberRole != ProjectRole.Creator && actor.MemberRole != ProjectRole.Moderator))
-            {
-                TempData["ErrorMessage"] = "You do not have permission to edit this task.";
-                return RedirectToAction("Tasks", new { projectId });
-            }
-
-            var task = await taskService.GetTaskById(projectId, taskId) ?? throw new KeyNotFoundException();
-            return View(task);
+            return Unauthorized(new { error = "User not found" });
+        }
+        if (request == null || request.TaskId == Guid.Empty || request.ProjectId == Guid.Empty)
+        {
+            return BadRequest(new { error = "Invalid schedule request" });
         }
 
-        [HttpPost]
-        [Route("EditTask")]
-        public async Task<IActionResult> EditTask(TaskUpdateRequest taskUpdateRequest)
+        var updated = await taskService.ScheduleTaskJsonAsync(user.Id, request);
+        await notificationService.NotifyBoardChanged(request.ProjectId);
+        return Ok(new
         {
-            if (!ModelState.IsValid)
-            {
-                return BadRequest(ModelState);
-            }
-            var user = await userManager.GetUserAsync(User);
-            if (user == null)
-            {
-                return BadRequest("User not found");
-            }
-            taskUpdateRequest.MemberId = user.Id;
-            await taskService.UpdateTask(taskUpdateRequest);
-            return RedirectToAction("Tasks", new
-            {
-                taskUpdateRequest.ProjectId
-            });
+            success = true,
+            taskId = updated.TaskId,
+            scheduleDateTime = updated.ScheduleDateTime.HasValue
+                ? DateTime.SpecifyKind(updated.ScheduleDateTime.Value, DateTimeKind.Utc).ToString("O")
+                : null,
+            isRecurring = updated.IsRecurring,
+            recurringInterval = updated.RecurringInterval
+        });
+    }
+
+    [HttpPost("Unschedule")]
+    public async Task<IActionResult> UnScheduleTask([FromBody] DeleteTaskJsonRequest request)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user == null)
+        {
+            return Unauthorized(new { error = "User not found" });
+        }
+        if (request == null || request.TaskId == Guid.Empty || request.ProjectId == Guid.Empty)
+        {
+            return BadRequest(new { error = "Invalid unschedule request" });
         }
 
-        [HttpGet]
-        [Route("tasks/completed")]
-        public async Task<IActionResult> CompletedTasks()
+        var ok = await taskService.UnScheduleTask(request.TaskId, request.ProjectId, user.Id);
+        if (!ok)
         {
-            ApplicationUser? user = await userManager.GetUserAsync(User);
-            if (user == null)
-            {
-                return Unauthorized("User not found");
-            }
-            var tasks = await taskService.GetAllCompletedTask(user.Id);
-            return View(tasks);
+            return NotFound(new { error = "Task not found" });
         }
 
-        [HttpPost]
-        [Route("taskState")]
-        public async Task<IActionResult> UpdateTaskStatus([FromBody] TaskUpdateStatus taskUpdateStatus)
+        await notificationService.NotifyBoardChanged(request.ProjectId);
+        return Ok(new { success = true });
+    }
+
+    [HttpPost("taskState")]
+    public async Task<IActionResult> UpdateTaskStatus([FromBody] TaskUpdateStatus taskUpdateStatus)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user == null)
         {
-            var user = await userManager.GetUserAsync(User);
-            if (user == null)
-            {
-                return Unauthorized("User not found");
-            }
-            if (taskUpdateStatus is null)
-            {
-                return BadRequest("Invalid request");
-            }
-
-            bool updated = await taskService.UpdateTaskStatus(taskUpdateStatus, user.Id);
-
-            if (!updated)
-            {
-                return BadRequest("Task not found or could not be updated");
-            }
-
-            return Ok(new { success = true, taskUpdateStatus.TaskId });
+            return Unauthorized(new { error = "User not found" });
+        }
+        if (taskUpdateStatus == null)
+        {
+            return BadRequest(new { error = "Invalid request" });
         }
 
-        [HttpPost]
-        [Route("[action]")]
-        public async Task<IActionResult> MoveTask([FromBody] MoveTaskRequest request)
+        var updated = await taskService.UpdateTaskStatus(taskUpdateStatus, user.Id);
+        if (!updated)
         {
-            var user = await userManager.GetUserAsync(User);
-            if (user == null)
-            {
-                return Unauthorized("User not found");
-            }
-            if (request == null)
-            {
-                return BadRequest("Invalid request");
-            }
-
-            await taskService.MoveTask(user.Id, request);
-            return Ok();
+            return BadRequest(new { error = "Task not found or invalid status" });
         }
 
-        [HttpPost]
-        [Route("Assign")]
-        public async Task<IActionResult> AssignTask([FromBody] AssignTaskRequest assignRequest)
+        await notificationService.NotifyBoardChanged(taskUpdateStatus.ProjectId);
+        return Ok(new { success = true, taskId = taskUpdateStatus.TaskId, status = taskUpdateStatus.Status });
+    }
+
+    [HttpPost("MoveTask")]
+    public async Task<IActionResult> MoveTask([FromBody] MoveTaskRequest request)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user == null)
         {
-            var user = await userManager.GetUserAsync(User);
-            if (user == null)
-            {
-                return Unauthorized("User not found");
-            }
-            if (assignRequest == null || !ModelState.IsValid)
-            {
-                return BadRequest(ModelState);
-            }
-            assignRequest.UserId = user.Id;
-            await taskService.AssignTask(assignRequest);
-            return Ok("Task assigned successfully");
+            return Unauthorized(new { error = "User not found" });
+        }
+        if (request == null)
+        {
+            return BadRequest(new { error = "Invalid request" });
         }
 
-        [HttpPost]
-        [Route("[action]")]
-        public async Task<IActionResult> ReorderTasks([FromBody] ReorderRequest reorderRequest)
+        await taskService.MoveTask(user.Id, request);
+        await notificationService.NotifyBoardChanged(request.ProjectId);
+        return Ok(new { success = true });
+    }
+
+    [HttpPost("Assign")]
+    public async Task<IActionResult> AssignTask([FromBody] AssignTaskRequest assignRequest)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user == null)
         {
-            var user = await userManager.GetUserAsync(User);
-            if (user == null)
-            {
-                return Unauthorized("User not found");
-            }
-
-            if (reorderRequest == null || !ModelState.IsValid)
-            {
-                return BadRequest(ModelState);
-            }
-
-            await reorderTaskService.ReorderTask(reorderRequest, user.Id);
-            return Ok("Tasks reordered successfully");
+            return Unauthorized(new { error = "User not found" });
         }
+        if (assignRequest == null || !ModelState.IsValid)
+        {
+            return BadRequest(new { error = "Invalid assignment request" });
+        }
+
+        assignRequest.UserId = user.Id;
+        var updated = await taskService.AssignTask(assignRequest);
+        string? assigneeName = null;
+        if (assignRequest.MemberId.HasValue && assignRequest.MemberId != Guid.Empty)
+        {
+            var member = await projectService.GetProjectMember(assignRequest.ProjectId, assignRequest.MemberId.Value);
+            assigneeName = member?.Member?.PersonName;
+        }
+
+        await notificationService.NotifyBoardChanged(assignRequest.ProjectId);
+        return Ok(new
+        {
+            success = true,
+            taskId = updated.TaskId,
+            assigneeId = assignRequest.MemberId,
+            assigneeName
+        });
+    }
+
+    [HttpPost("ReorderTasks")]
+    public async Task<IActionResult> ReorderTasks([FromBody] ReorderRequest reorderRequest)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user == null)
+        {
+            return Unauthorized(new { error = "User not found" });
+        }
+        if (reorderRequest == null || !ModelState.IsValid)
+        {
+            return BadRequest(new { error = "Invalid reorder request" });
+        }
+
+        await reorderTaskService.ReorderTask(reorderRequest, user.Id);
+        var sectionTasks = await taskRepository.GetSectionTasksOrderedAsync(reorderRequest.ProjectId, reorderRequest.SectionId);
+        await notificationService.NotifyBoardChanged(reorderRequest.ProjectId);
+
+        return Ok(new
+        {
+            success = true,
+            sectionTasks = sectionTasks.Select(t => new
+            {
+                taskId = t.TaskId,
+                sectionId = t.SectionId,
+                order = t.Order
+            })
+        });
     }
 }

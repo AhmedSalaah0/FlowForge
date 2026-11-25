@@ -190,38 +190,35 @@ namespace FlowForge.UI.Controllers
 
         [HttpPost]
         [Route("change-visibility")]
-        public async Task<IActionResult> ChangeVisibility(ChangeVisibilityRequest ChangeVisibilityRequest)
+        public async Task<IActionResult> ChangeVisibility([FromBody] ChangeVisibilityRequest? jsonRequest, ChangeVisibilityRequest? formRequest)
         {
+            var request = jsonRequest ?? formRequest;
             var user = await userManager.GetUserAsync(User);
             if (user == null)
             {
-                return Unauthorized("User not found");
+                return Unauthorized(new { error = "User not found" });
             }
 
-            if (!ModelState.IsValid)
+            if (request == null || !ModelState.IsValid)
             {
+                if (FlowForge.UI.Middleware.ExceptionHandlingMiddleware.IsApiOrAjaxRequest(Request))
+                {
+                    return BadRequest(new { error = "Invalid visibility request." });
+                }
                 TempData["ErrorMessage"] = "Invalid visibility request.";
-                return RedirectToAction("Tasks", "Tasks", new { projectId = ChangeVisibilityRequest.ProjectId });
+                return RedirectToAction("Index");
             }
 
-            try
+            request.UserId = user.Id;
+            var updated = await projectService.ChangeVisibility(request);
+            await notificationService.NotifyBoardChanged(request.ProjectId);
+
+            if (FlowForge.UI.Middleware.ExceptionHandlingMiddleware.IsApiOrAjaxRequest(Request))
             {
-                ChangeVisibilityRequest.UserId = user.Id;
-                await projectService.ChangeVisibility(ChangeVisibilityRequest);
-            }
-            catch (Exception ex) when (ex is ArgumentException or UnauthorizedAccessException)
-            {
-                TempData["ErrorMessage"] = ex.Message;
-            }
-            catch (Exception)
-            {
-                TempData["ErrorMessage"] = "An unexpected error occurred while changing project visibility.";
+                return Ok(new { success = true, visibility = updated.ProjectVisibility.ToString() });
             }
 
-            return RedirectToAction("Tasks", "Tasks", new
-            {
-                projectId = ChangeVisibilityRequest.ProjectId
-            });
+            return RedirectToAction("Tasks", "Tasks", new { projectId = request.ProjectId });
         }
     }
 }

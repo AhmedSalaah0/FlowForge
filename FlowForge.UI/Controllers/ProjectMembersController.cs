@@ -10,12 +10,12 @@ namespace FlowForge.UI.Controllers
     [Controller]
     [Route("[controller]")]
     [Authorize]
-    public class ProjectMembersController(UserManager<ApplicationUser> userManager, IProjectService projectService, IProjectMemberService projectMemberService, ITaskService taskService) : Controller
+    public class ProjectMembersController(UserManager<ApplicationUser> userManager, IProjectService projectService, IProjectMemberService projectMemberService, INotificationService notificationService) : Controller
     {
         private readonly UserManager<ApplicationUser> _userManager = userManager;
         private readonly IProjectService _projectService = projectService;
         private readonly IProjectMemberService _projectMemberService = projectMemberService;
-        private readonly ITaskService _taskService = taskService;
+        private readonly INotificationService _notificationService = notificationService;
 
         [HttpGet]
         [Route("[action]")]
@@ -178,27 +178,29 @@ namespace FlowForge.UI.Controllers
 
         [HttpPost]
         [Route("[action]")]
-        public async Task<IActionResult> RemoveMember(Guid projectId, Guid memberId)
+        public async Task<IActionResult> RemoveMember([FromBody] RemoveMemberJsonRequest? jsonRequest, Guid projectId, Guid memberId)
         {
+            var effectiveProjectId = jsonRequest?.ProjectId ?? projectId;
+            var effectiveMemberId = jsonRequest?.MemberId ?? memberId;
             var user = await _userManager.GetUserAsync(User);
             if (user == null)
             {
-                return Unauthorized("User not found");
+                return Unauthorized(new { error = "User not found" });
             }
-            try
+
+            await _projectMemberService.RemoveProjectMember(effectiveProjectId, effectiveMemberId, user.Id);
+            await _notificationService.NotifyBoardChanged(effectiveProjectId);
+
+            if (FlowForge.UI.Middleware.ExceptionHandlingMiddleware.IsApiOrAjaxRequest(Request))
             {
-                await _projectMemberService.RemoveProjectMember(projectId, memberId, user.Id);
-                if (user.Id == memberId)
-                {
-                    return RedirectToAction("Index", "Projects");
-                }
-                return RedirectToAction("Tasks", "Tasks", new { projectId });
+                return Ok(new { success = true, leftProject = user.Id == effectiveMemberId });
             }
-            catch (Exception ex)
+
+            if (user.Id == effectiveMemberId)
             {
-                TempData["ErrorMessage"] = $"Error removing member: {ex.Message}";
-                return RedirectToAction("Tasks", "Tasks", new { projectId });
+                return RedirectToAction("Index", "Projects");
             }
+            return RedirectToAction("Tasks", "Tasks", new { projectId = effectiveProjectId });
         }
     }
 }
