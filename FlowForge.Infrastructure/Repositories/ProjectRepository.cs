@@ -19,6 +19,7 @@ public class ProjectRepository(ApplicationDbContext context) : IProjectRepositor
     {
         Project? project = await context.Projects
             .Include(g => g.ProjectMembers)
+                .ThenInclude(pm => pm.Member)
             .FirstOrDefaultAsync(g => g.ProjectId == projectId);
         return project;
     }
@@ -34,44 +35,44 @@ public class ProjectRepository(ApplicationDbContext context) : IProjectRepositor
 
     public async Task<Project?> UpdateProject(Guid? projectId, Project project)
     {
-        var projectToUpdate = await context.Projects.FirstOrDefaultAsync(g => g.CreatedById == project.CreatedById && g.ProjectId == projectId);
-        if(projectToUpdate == null)
+        var projectToUpdate = await context.Projects.FirstOrDefaultAsync(g => g.ProjectId == projectId);
+        if (projectToUpdate == null)
             return null;
 
-        project.CreatedAt = projectToUpdate.CreatedAt;
-        context.Entry(projectToUpdate).CurrentValues.SetValues(project);
+        projectToUpdate.ProjectTitle = project.ProjectTitle;
+        projectToUpdate.SelectedColor = project.SelectedColor;
         await context.SaveChangesAsync();
-        return project;
+        return projectToUpdate;
     }
 
     public async Task<bool> DeleteProject(Project project)
     {
-        await context.Entry(project)
-               .Collection(p => p.ProjectMembers).LoadAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync();
 
-        await context.Entry(project)
-            .Collection(p => p.Sections)
-            .Query()
-            .Include(s => s.Tasks)
-            .LoadAsync();
-
-        foreach (var section in project.Sections)
-        {
-            context.Tasks.RemoveRange(section.Tasks);
-        }
-
-        var projectTasks = await context.Tasks
-            .Where(t => t.ProjectId == project.ProjectId && t.SectionId == null)
+        var allTasks = await context.Tasks
+            .Where(t => t.ProjectId == project.ProjectId)
             .ToListAsync();
-        context.Tasks.RemoveRange(projectTasks);
+        context.Tasks.RemoveRange(allTasks);
 
-        context.ProjectMembers.RemoveRange(project.ProjectMembers);
+        var notifications = await context.Notifications
+            .Where(n => n.ProjectId == project.ProjectId)
+            .ToListAsync();
+        context.Notifications.RemoveRange(notifications);
 
-        context.Sections.RemoveRange(project.Sections);
+        var members = await context.ProjectMembers
+            .Where(pm => pm.ProjectId == project.ProjectId)
+            .ToListAsync();
+        context.ProjectMembers.RemoveRange(members);
+
+        var sections = await context.Sections
+            .Where(s => s.ProjectId == project.ProjectId)
+            .ToListAsync();
+        context.Sections.RemoveRange(sections);
 
         context.Projects.Remove(project);
 
         await context.SaveChangesAsync();
+        await transaction.CommitAsync();
         return true;
     }
 
@@ -104,7 +105,12 @@ public class ProjectRepository(ApplicationDbContext context) : IProjectRepositor
     public async Task<bool> AddProjectMember(ProjectMember projectMember)
     {
         ArgumentNullException.ThrowIfNull(projectMember);
-        (await context.Projects.FirstOrDefaultAsync(p => p.ProjectId == projectMember.ProjectId))?.ProjectMembers.Add(projectMember);
+        var project = await context.Projects.FirstOrDefaultAsync(p => p.ProjectId == projectMember.ProjectId);
+        if (project == null)
+        {
+            return false;
+        }
+        project.ProjectMembers.Add(projectMember);
         await context.SaveChangesAsync();
         return true;
     }

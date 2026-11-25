@@ -1,6 +1,7 @@
 ﻿using FlowForge.Core.Domain.IdentityEntities;
 using FlowForge.Core.DTO;
 using FlowForge.Core.ServiceContracts;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using System.Threading.Tasks;
@@ -9,6 +10,7 @@ namespace FlowForge.UI.Controllers
 {
     [Controller]
     [Route("[controller]")]
+    [Authorize]
     public class SectionsController(UserManager<ApplicationUser> userManager, ISectionService sectionService) : Controller
     {
         private readonly UserManager<ApplicationUser> _userManager = userManager;
@@ -19,15 +21,14 @@ namespace FlowForge.UI.Controllers
             if (!ModelState.IsValid)
             {
                 ModelState.AddModelError("Add Section", "Invalid Model State");
-                return RedirectToAction("Tasks", "Tasks");
+                return RedirectToAction("Tasks", "Tasks", new { projectId = sectionAddRequest.ProjectId });
             }
 
-            var user = await _userManager.FindByEmailAsync(User.Identity?.Name);
+            var user = await _userManager.GetUserAsync(User);
 
             if (user is null)
             {
-                ModelState.AddModelError("User", "User not Found");
-                return RedirectToAction("Tasks", "Tasks");
+                return Unauthorized("User not Found");
             }
 
             sectionAddRequest.CreatedBy = user;
@@ -47,11 +48,10 @@ namespace FlowForge.UI.Controllers
                 ModelState.AddModelError("Delete Section", "Invalid Section or Project ID");
                 return RedirectToAction("Tasks", "Tasks", new { projectId });
             }
-            var user = await _userManager.FindByEmailAsync(User.Identity?.Name);
+            var user = await _userManager.GetUserAsync(User);
             if (user is null)
             {
-                ModelState.AddModelError("User", "User not Found");
-                return RedirectToAction("Tasks", "Tasks", new { projectId });
+                return Unauthorized("User not Found");
             }
 
             await _sectionService.DeleteSection(user.Id, sectionId);
@@ -64,14 +64,12 @@ namespace FlowForge.UI.Controllers
         {
             if (!ModelState.IsValid)
             {
-                ModelState.AddModelError("Edit Section", "Invalid Section ID or Name");
-                return RedirectToAction("Tasks", "Tasks");
+                return BadRequest(ModelState);
             }
-            var user = await _userManager.FindByEmailAsync(User.Identity?.Name);
+            var user = await _userManager.GetUserAsync(User);
             if (user is null)
             {
-                ModelState.AddModelError("User", "User not Found");
-                return RedirectToAction("Tasks", "Tasks");
+                return Unauthorized("User not Found");
             }
             await _sectionService.EditSectionName(user.Id, sectionUpdateRequest);
             return Ok(new { success = true, message = "Section name updated successfully." });

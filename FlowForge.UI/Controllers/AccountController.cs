@@ -6,8 +6,9 @@ using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore.Metadata.Internal;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.AspNetCore.WebUtilities;
 using System.ComponentModel.DataAnnotations;
-using System.Net;
+using System.Text;
 using System.Threading.Tasks;
 
 namespace FlowForge.UI.Controllers
@@ -134,8 +135,10 @@ namespace FlowForge.UI.Controllers
                 return View();
             }
             var token = await _userManager.GeneratePasswordResetTokenAsync(user);
-            var encodedToken = WebUtility.UrlEncode(token);
-            var resetLink = $"https://flowforge.runasp.net/Account/ResetPassword?token={encodedToken}&email={email}";
+            var encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
+            var resetLink = Url.Action("ResetPassword", "Account",
+                new { token = encodedToken, email },
+                Request.Scheme);
             try
             {
                 await sender.SendEmailAsync(email, "Reset Password", $"Please reset your password by clicking here: <a href=\"{resetLink}\">link</a>");
@@ -178,7 +181,18 @@ namespace FlowForge.UI.Controllers
                 return View(resetPasswordDTO);
             }
 
-            var result = await _userManager.ResetPasswordAsync(user, resetPasswordDTO.token, resetPasswordDTO.Password);
+            string decodedToken;
+            try
+            {
+                decodedToken = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(resetPasswordDTO.token));
+            }
+            catch (FormatException)
+            {
+                ModelState.AddModelError("", "Invalid or expired password reset token.");
+                return View(resetPasswordDTO);
+            }
+
+            var result = await _userManager.ResetPasswordAsync(user, decodedToken, resetPasswordDTO.Password);
             if (result.Succeeded)
             {
                 return RedirectToAction("Login", "Account");
@@ -269,24 +283,26 @@ namespace FlowForge.UI.Controllers
         [HttpPost]
         public async Task<IActionResult> ChangeEmail(ChangeEmailDTO changeEmailDTO)
         {
-            if (string.IsNullOrEmpty(changeEmailDTO.NewEmail) || !new EmailAddressAttribute().IsValid(changeEmailDTO.NewEmail))
-            {
-                ModelState.AddModelError("Email", "Invalid email address");
-                return View();
-            }
             var user = await _userManager.GetUserAsync(User);
             if (user == null)
             {
                 return Unauthorized();
             }
+            changeEmailDTO.CurrentEmail = user.Email ?? string.Empty;
+
+            if (string.IsNullOrEmpty(changeEmailDTO.NewEmail) || !new EmailAddressAttribute().IsValid(changeEmailDTO.NewEmail))
+            {
+                ModelState.AddModelError("Email", "Invalid email address");
+                return View(changeEmailDTO);
+            }
             var existingUser = await _userManager.FindByEmailAsync(changeEmailDTO.NewEmail);
             if (existingUser != null)
             {
                 ModelState.AddModelError("Email", "Email is already in use");
-                return View();
+                return View(changeEmailDTO);
             }
             var token = await _userManager.GenerateChangeEmailTokenAsync(user, changeEmailDTO.NewEmail);
-            var encodedToken = WebUtility.UrlEncode(token);
+            var encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
 
             var confirmationLink = Url.Action("ConfirmEmailChange", "Account",
                 new { userId = user.Id, email = changeEmailDTO.NewEmail, token = encodedToken },
@@ -299,10 +315,10 @@ namespace FlowForge.UI.Controllers
             catch (Exception ex)
             {
                 ModelState.AddModelError("Email Sending Failed", ex.Message);
-                return View();
+                return View(changeEmailDTO);
             }
             ViewBag.Message = "A confirmation link has been sent to your new email address. Please check your email to confirm the change (Check spam box).";
-            return View();
+            return View(changeEmailDTO);
         }
 
         [HttpGet]
@@ -312,13 +328,27 @@ namespace FlowForge.UI.Controllers
             {
                 return BadRequest("Invalid user or token is expired");
             }
+            var currentUser = await _userManager.GetUserAsync(User);
+            if (currentUser == null || currentUser.Id.ToString() != userId)
+            {
+                return Forbid();
+            }
             var user = await _userManager.FindByIdAsync(userId);
             if (user == null)
             {
                 return Unauthorized();
             }
 
-            var decodedToken = WebUtility.UrlDecode(token);
+            string decodedToken;
+            try
+            {
+                decodedToken = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(token));
+            }
+            catch (FormatException)
+            {
+                ModelState.AddModelError("", "Invalid or expired confirmation token.");
+                return View();
+            }
 
             var result = await _userManager.ChangeEmailAsync(user, email, decodedToken);
             var setUserName = await _userManager.SetUserNameAsync(user, email);

@@ -17,7 +17,7 @@ using Serilog;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddSignalR(options => {
-    options.EnableDetailedErrors = true;
+    options.EnableDetailedErrors = builder.Environment.IsDevelopment();
     options.MaximumReceiveMessageSize = 102400; // 100 KB
     options.ClientTimeoutInterval = TimeSpan.FromSeconds(30);
     options.KeepAliveInterval = TimeSpan.FromSeconds(15);
@@ -30,8 +30,11 @@ builder.Services.AddMemoryCache();
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
 {
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"));
-    options.EnableSensitiveDataLogging();
-    options.EnableDetailedErrors();
+    if (builder.Environment.IsDevelopment())
+    {
+        options.EnableSensitiveDataLogging();
+        options.EnableDetailedErrors();
+    }
 });
 
 var logPath = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "app.log");
@@ -86,6 +89,30 @@ builder.Services.ConfigureApplicationCookie(options =>
         }
         return Task.CompletedTask;
     };
+
+    options.Events.OnRedirectToLogin = context =>
+    {
+        if (ExceptionHandlingMiddleware.IsApiOrAjaxRequest(context.Request))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            context.Response.ContentType = "application/json";
+            return context.Response.WriteAsync("{\"error\":\"Authentication required.\"}");
+        }
+        context.Response.Redirect(context.RedirectUri);
+        return Task.CompletedTask;
+    };
+
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        if (ExceptionHandlingMiddleware.IsApiOrAjaxRequest(context.Request))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            context.Response.ContentType = "application/json";
+            return context.Response.WriteAsync("{\"error\":\"Access denied.\"}");
+        }
+        context.Response.Redirect(context.RedirectUri);
+        return Task.CompletedTask;
+    };
 });
 
 builder.Services.Configure<EmailSettings>(
@@ -103,8 +130,10 @@ builder.Services.AddScoped<IProjectMemberService, ProjectMemberService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<IReorderTaskService, ReorderTaskService>();
 builder.Services.AddTransient<IEmailSender, EmailService>();
-builder.Services.AddScoped<IAIService, AIService>();
-builder.Services.AddHttpClient<IAIService, AIService>();
+builder.Services.AddHttpClient<IAIService, AIService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(60);
+});
 
 var app = builder.Build();
 

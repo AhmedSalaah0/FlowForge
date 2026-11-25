@@ -33,7 +33,7 @@ namespace FlowForge.Infrastructure.DatabaseContext
 
             modelBuilder.Entity<Project>()
                 .HasMany(p => p.Sections)
-                .WithOne(s => s.Project)
+                .WithOne()
                 .HasForeignKey(s => s.ProjectId)
                 .OnDelete(DeleteBehavior.Cascade);
 
@@ -54,10 +54,14 @@ namespace FlowForge.Infrastructure.DatabaseContext
             modelBuilder.Entity<ProjectTask>().ToTable("ProjectTasks").HasKey(t => t.TaskId);
 
             modelBuilder.Entity<ProjectTask>()
+                .Property(t => t.Order)
+                .HasPrecision(18, 2);
+
+            modelBuilder.Entity<ProjectTask>()
                 .HasOne(t => t.Project)
                 .WithMany()
                 .HasForeignKey(t => t.ProjectId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .OnDelete(DeleteBehavior.Restrict);
 
             modelBuilder.Entity<ProjectTask>()
                 .HasOne(t => t.CreatedBy)

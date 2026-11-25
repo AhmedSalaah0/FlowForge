@@ -25,6 +25,7 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
     {
         var task = _context.Tasks
             .Include(temp => temp.Assignee)
+                .ThenInclude(a => a!.Member)
             .Where(task => task.ProjectId == groupId && task.TaskId == taskId);
             
         return track ? await task.FirstOrDefaultAsync() : await task.AsNoTracking().FirstOrDefaultAsync();
@@ -38,6 +39,7 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
             .Skip(skip)
             .Take(take)
             .Include(t => t.Assignee)
+                .ThenInclude(a => a!.Member)
             .ToListAsync();
     }
 
@@ -47,6 +49,7 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
             .Where(section => section.ProjectId == ProjectId)
             .Include(section => section.Tasks.OrderBy(t => t.Order).Take(10))
                 .ThenInclude(task => task.Assignee)
+                    .ThenInclude(a => a!.Member)
             .ToListAsync();
     }
 
@@ -71,15 +74,30 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
 
     public async Task<ProjectTask?> UpdateTask(ProjectTask task)
     {
-        var taskToUpdate = _context.Tasks.FirstOrDefault(temp => temp.TaskId == task.TaskId);
+        var taskToUpdate = await _context.Tasks.FirstOrDefaultAsync(temp => temp.TaskId == task.TaskId && temp.ProjectId == task.ProjectId);
         if (taskToUpdate is null)
         {
             return null;
         }
-        task.SectionId = taskToUpdate.SectionId;
-        _context.Entry(taskToUpdate).CurrentValues.SetValues(task);
+        taskToUpdate.Title = task.Title;
+        taskToUpdate.Description = task.Description;
+        taskToUpdate.Status = task.Status;
         await _context.SaveChangesAsync();
-        return task;
+        return taskToUpdate;
+    }
+
+    public async Task<bool> UpdateTaskSchedule(ProjectTask task)
+    {
+        var taskToUpdate = await _context.Tasks.FirstOrDefaultAsync(temp => temp.TaskId == task.TaskId && temp.ProjectId == task.ProjectId);
+        if (taskToUpdate is null)
+        {
+            return false;
+        }
+        taskToUpdate.ScheduleDateTime = task.ScheduleDateTime;
+        taskToUpdate.IsRecurring = task.IsRecurring;
+        taskToUpdate.RecurringInterval = task.RecurringInterval;
+        await _context.SaveChangesAsync();
+        return true;
     }
 
     public async Task<bool> MoveTask(ProjectTask task, Guid NewSectionId)
@@ -89,11 +107,11 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
         return num > 0;
     }
 
-    public Task<ProjectTask> AssignTask(ProjectTask task, Guid MemberId)
+    public async Task<ProjectTask> AssignTask(ProjectTask task, Guid? MemberId)
     {
         task.AssigneeId = MemberId;
-        _context.Entry(task).State = EntityState.Modified;
-        return _context.SaveChangesAsync().ContinueWith(_ => task);
+        await _context.SaveChangesAsync();
+        return task;
     }
 
     public void UpdateTaskOrder(ProjectTask task)

@@ -24,27 +24,11 @@ namespace FlowForge.Core.Hubs
             await base.OnConnectedAsync();
         }
 
-        public override async Task OnDisconnectedAsync(Exception exception)
+        public override async Task OnDisconnectedAsync(Exception? exception)
         {
             _logger.LogInformation("Client disconnected: {ConnectionId}, Error: {Error}", 
                 Context.ConnectionId, exception?.Message);
             await base.OnDisconnectedAsync(exception);
-        }
-
-        // Method to receive notifications from clients if needed
-        public async Task SendNotification(Notification notification)
-        {
-            try
-            {
-                await Clients.User(notification.ReceiverId.ToString())
-                    .SendAsync("ReceiveNotification", notification);
-                _logger.LogInformation("Notification sent to user {UserId}", notification.ReceiverId);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error sending notification to user {UserId}", notification.ReceiverId);
-                throw;
-            }
         }
     }
 }

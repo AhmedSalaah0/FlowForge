@@ -12,11 +12,12 @@ public interface ITaskRepository
     Task<List<ProjectTask>> GetTasksForSection(Guid sectionId, int skip, int take);
     Task<ProjectTask?> GetTaskById(Guid? ProjectId, Guid? taskId, bool track = true);
     Task<ProjectTask?> UpdateTask(ProjectTask task);
+    Task<bool> UpdateTaskSchedule(ProjectTask task);
     Task<IEnumerable<ProjectTask>> GetCompletedTasks();
     Task<bool> DeleteTask(ProjectTask task);
     Task<bool> UpdateTaskStatus(Guid? taskId, ProjectTaskStatus status);
     Task<bool> MoveTask(ProjectTask task, Guid NewSectionId);
-    Task<ProjectTask> AssignTask(ProjectTask task, Guid MemberId);
+    Task<ProjectTask> AssignTask(ProjectTask task, Guid? MemberId);
     void UpdateTaskOrder(ProjectTask task);
 
     Task SaveChangesAsync();

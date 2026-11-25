@@ -10,7 +10,7 @@ namespace FlowForge.Core.DTO
         public Guid ProjectId { get; set; }
         public Guid SectionId { get; set; }
         public string Status { get; set; } = "Pending";
-        public int? Order { get; set; }
+        public decimal? Order { get; set; }
 
         public ProjectTask ToTask()
         {
@@ -21,6 +21,7 @@ namespace FlowForge.Core.DTO
                 ProjectId = ProjectId,
                 SectionId = SectionId,
                 Status = Enum.Parse<ProjectTaskStatus>(Status),
+                Order = Order
             };
         }
     }

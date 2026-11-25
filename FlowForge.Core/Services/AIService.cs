@@ -228,13 +228,17 @@ namespace FlowForge.Core.Services
 
 
             var jsonContent = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json");
-            _httpClient.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
-            _httpClient.DefaultRequestHeaders.Add("HTTP-Referer", "https://flowforge.com");
-            _httpClient.DefaultRequestHeaders.Add("X-Title", "FlowForge");
+            using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions")
+            {
+                Content = jsonContent
+            };
+            httpRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
+            httpRequest.Headers.TryAddWithoutValidation("HTTP-Referer", "https://flowforge.com");
+            httpRequest.Headers.TryAddWithoutValidation("X-Title", "FlowForge");
 
             try
             {
-                var response = await _httpClient.PostAsync("https://openrouter.ai/api/v1/chat/completions", jsonContent);
+                var response = await _httpClient.SendAsync(httpRequest);
                     response.EnsureSuccessStatusCode();
 
                 var responseString = await response.Content.ReadAsStringAsync();

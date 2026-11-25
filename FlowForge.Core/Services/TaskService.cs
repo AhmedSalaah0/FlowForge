@@ -156,7 +156,7 @@ public class TaskService(ITaskRepository taskRepository, IProjectService project
         task.IsRecurring = request.IsRecurring;
         task.RecurringInterval = request.IsRecurring ? request.RecurringInterval : 0;
 
-        await taskRepository.UpdateTask(task);
+        await taskRepository.UpdateTaskSchedule(task);
 
         return true;
     }
@@ -181,7 +181,7 @@ public class TaskService(ITaskRepository taskRepository, IProjectService project
         task.ScheduleDateTime = null;
         task.IsRecurring = false;
         task.RecurringInterval = 0;
-        await taskRepository.UpdateTask(task);
+        await taskRepository.UpdateTaskSchedule(task);
         return true;
     }
 
@@ -226,31 +226,45 @@ public class TaskService(ITaskRepository taskRepository, IProjectService project
             throw new UnauthorizedAccessException("You are not authorized to assign tasks in this project.");
         }
 
-        var task = taskRepository.GetTaskById(assignTask.ProjectId, assignTask.TaskId).Result;
+        var task = await taskRepository.GetTaskById(assignTask.ProjectId, assignTask.TaskId);
         if (task == null)
         {
             throw new ArgumentException("Invalid taskId");
         }
-        var member = project.ProjectMembers.FirstOrDefault(u => u.MemberId == assignTask.MemberId);
-        if (member == null)
+
+        Guid? targetMemberId = assignTask.MemberId.HasValue && assignTask.MemberId != Guid.Empty
+            ? assignTask.MemberId.Value
+            : null;
+
+        if (targetMemberId.HasValue)
         {
-            throw new ArgumentException("Member not found in the project");
+            var member = project.ProjectMembers.FirstOrDefault(u =>
+                u.MemberId == targetMemberId.Value &&
+                u.MembershipStatus == MembershipStatus.ACCEPTED);
+            if (member == null)
+            {
+                throw new ArgumentException("Member not found in the project");
+            }
         }
 
-        
-
-        var UpdatedTask = await taskRepository.AssignTask(task, assignTask.MemberId);
-        if (UpdatedTask == null) {
+        var updatedTask = await taskRepository.AssignTask(task, targetMemberId);
+        if (updatedTask == null)
+        {
             throw new InvalidOperationException("can't assign this task");
         }
-        notificationService.SendNotification(new Notification()
+
+        if (targetMemberId.HasValue && targetMemberId.Value != assignTask.UserId)
         {
-            NotificationType = NotificationType.INFO,
-            Message = $"Task: {task.Title} in project: {task.Project.ProjectTitle} assigned for you",
-            ReceiverId = assignTask.MemberId,
-            ProjectId = assignTask.ProjectId,
-        });
-        return UpdatedTask.ToTaskResponse();
+            await notificationService.SendNotification(new Notification()
+            {
+                NotificationType = NotificationType.INFO,
+                Message = $"Task: {task.Title} in project: {project.ProjectTitle} assigned for you",
+                ReceiverId = targetMemberId.Value,
+                SenderId = assignTask.UserId,
+                ProjectId = assignTask.ProjectId,
+            });
+        }
+        return updatedTask.ToTaskResponse();
     }
 
     //public async Task<bool> ReorderTask(ReorderRequest reorderRequest, Guid userId)

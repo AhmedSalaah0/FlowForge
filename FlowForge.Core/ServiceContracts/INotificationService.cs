@@ -13,9 +13,9 @@ namespace FlowForge.Core.ServiceContracts
         Task<List<Notification>> GetNotifications(Guid userId);
         Task<Notification> EditNotification(Notification notification);
         Task<int> GetUnreadNotificationCount(Guid userId);
-        Task<bool> MarkNotificationAsRead(Guid notificationId);
+        Task<bool> MarkNotificationAsRead(Guid notificationId, Guid userId);
         Task<bool> MarkAllNotificationsAsRead(Guid userId);
-        Task<bool> DeleteNotification(Guid notificationId);
+        Task<bool> DeleteNotification(Guid notificationId, Guid userId);
         Task<bool> DeleteAllNotifications(Guid userId);
         Task<bool> DeleteAllUserProjectNotifications(Guid userId, Guid projectId);
     }

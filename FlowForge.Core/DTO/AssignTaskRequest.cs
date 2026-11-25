@@ -11,6 +11,6 @@ namespace FlowForge.Core.DTO
         public Guid ProjectId {  get; set; }
         public Guid TaskId { get; set; }
         public Guid UserId { get; set; }
-        public Guid MemberId { get; set; }
+        public Guid? MemberId { get; set; }
     }
 }

@@ -12,13 +12,14 @@ namespace FlowForge.UI.Controllers
 {
     [Controller]
     [Route("[controller]")]
+    [Authorize]
     public class NotificationController(INotificationService notificationService, UserManager<ApplicationUser> userManager) : Controller
     {
 
         [HttpGet]
         public async Task<IActionResult> Index()
         {
-            var user = await userManager.FindByEmailAsync(User.Identity.Name);
+            var user = await userManager.GetUserAsync(User);
 
             if (user == null)
             {
@@ -39,7 +40,7 @@ namespace FlowForge.UI.Controllers
         [Route("[action]")]
         public async Task<IActionResult> MarkAllAsRead()
         {
-            var user = await userManager.FindByEmailAsync(User.Identity.Name);
+            var user = await userManager.GetUserAsync(User);
             if (user == null)
             {
                 return Unauthorized("User not found");
@@ -58,7 +59,7 @@ namespace FlowForge.UI.Controllers
         [HttpGet("All")]
         public async Task<IActionResult> AllNotifications()
         {
-            var user = await userManager.FindByEmailAsync(User.Identity.Name);
+            var user = await userManager.GetUserAsync(User);
             if (user == null)
             {
                 return Unauthorized("User not found");
@@ -78,11 +79,16 @@ namespace FlowForge.UI.Controllers
         [Route("[action]")]
         public async Task<IActionResult> DeleteNotification(Guid NotificationId)
         {
+            var user = await userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return Unauthorized("User not found");
+            }
             if (NotificationId == Guid.Empty)
             {
-                throw new KeyNotFoundException("Id is empty");
+                return BadRequest("Notification ID cannot be empty.");
             }
-            bool result = await notificationService.DeleteNotification(NotificationId);
+            bool result = await notificationService.DeleteNotification(NotificationId, user.Id);
             if (!result)
             {
                 TempData["ErrorMessage"] = "Error deleting notification";
@@ -94,14 +100,18 @@ namespace FlowForge.UI.Controllers
             var link = Request.Headers["Referer"].ToString();
             if (!string.IsNullOrEmpty(link))
             {
-                var uri = new Uri(link);
-                var localPath = uri.PathAndQuery;
-
-                if (Url.IsLocalUrl(localPath))
+                if (Url.IsLocalUrl(link))
                 {
-                    return Redirect(localPath);
+                    return Redirect(link);
                 }
-                return Redirect(link);
+                if (Uri.TryCreate(link, UriKind.Absolute, out var uri))
+                {
+                    var localPath = uri.PathAndQuery;
+                    if (Url.IsLocalUrl(localPath))
+                    {
+                        return Redirect(localPath);
+                    }
+                }
             }
             return RedirectToAction("AllNotifications");
         }
@@ -110,7 +120,7 @@ namespace FlowForge.UI.Controllers
         [HttpPost]
         public async Task<IActionResult> ClearNotifications()
         {
-            var user = await userManager.FindByEmailAsync(User.Identity.Name);
+            var user = await userManager.GetUserAsync(User);
             if (user == null)
             {
                 return Unauthorized("User not found");
@@ -124,7 +134,7 @@ namespace FlowForge.UI.Controllers
             catch (Exception ex)
             {
                 ViewBag.ErrorMessage = $"Error clearing notifications: {ex.Message}";
-                return View("AllNotifications", notificationService.GetNotifications(user.Id));
+                return View("AllNotifications", await notificationService.GetNotifications(user.Id));
             }
         }
     }

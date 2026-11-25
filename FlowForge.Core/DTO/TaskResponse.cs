@@ -16,9 +16,9 @@ public class TaskResponse
     public Guid? SectionId { get; set; }
     public string SectionName { get; set; } = "General";
     public Guid ProjectId { get; set; }
-    public ProjectMember Assignee { get; set; }
+    public ProjectMember? Assignee { get; set; }
     public ProjectTaskStatus Status { get; set; }
-    public int? Order { get; set; }
+    public decimal? Order { get; set; }
 
     public override bool Equals(object? obj)
     {
@@ -62,7 +62,8 @@ public class TaskResponse
             ProjectId = ProjectId,
             SectionId = SectionId,
             Status = Status,
-            Assignee = Assignee
+            Assignee = Assignee,
+            Order = Order
         };
     }
 }
@@ -83,7 +84,8 @@ public static class TaskExtensions
             ProjectId = task.ProjectId,
             SectionId = task.SectionId,
             Status = task.Status,
-            Assignee = task.Assignee
+            Assignee = task.Assignee,
+            Order = task.Order
         };
     }
 }

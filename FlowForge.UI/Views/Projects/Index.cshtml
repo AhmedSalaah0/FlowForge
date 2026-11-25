@@ -59,10 +59,13 @@
                 <div class="d-flex flex-wrap gap-3">
                     @foreach (var project in projectData)
                     {
+                        var safeColor = System.Text.RegularExpressions.Regex.IsMatch(project.SelectedColor ?? "", "^#[0-9A-Fa-f]{6}$")
+                            ? project.SelectedColor
+                            : "#5e6ad2";
                         <div class="card glass text-white fade-in position-relative overflow-hidden"
-                             style="min-width: 200px; width: fit-content; border-left: 4px solid @project.SelectedColor;">
+                             style="min-width: 200px; width: fit-content; border-left: 4px solid @safeColor;">
                              <div class="position-absolute top-0 start-0 w-100 h-100"
-                                  style="background: @project.SelectedColor; opacity: 0.1; z-index: 0;"></div>
+                                  style="background: @safeColor; opacity: 0.1; z-index: 0;"></div>
                              <div class="card-body d-flex flex-column justify-content-between position-relative" style="z-index: 1;">
                                 <h5 class="card-title text-left mb-3">
                                     <a asp-controller="Tasks"
@@ -73,34 +76,55 @@
                                     </a>
                                 </h5>
                                 <div class="d-flex justify-content-end gap-2 mt-auto">
-                                    <a asp-controller="Projects"
-                                       asp-action="EditProject"
-                                       asp-route-projectId="@project.ProjectId"
-                                       class="btn btn-sm btn-outline-light"
-                                       title="Edit Project">
-                                        <i class="fas fa-edit"></i>
-                                    </a>
+                                    @if (project.UserRole == FlowForge.Core.Enums.ProjectRole.Creator || project.UserRole == FlowForge.Core.Enums.ProjectRole.Moderator)
+                                    {
+                                        <a asp-controller="Projects"
+                                           asp-action="EditProject"
+                                           asp-route-projectId="@project.ProjectId"
+                                           class="btn btn-sm btn-outline-light"
+                                           title="Edit Project">
+                                            <i class="fas fa-edit"></i>
+                                        </a>
 
-                                    <a asp-controller="ProjectMembers"
-                                       asp-action="JoinRequest"
-                                       asp-route-projectId="@project.ProjectId"
-                                       class="btn btn-sm btn-outline-light"
-                                       title="Add User to Project">
-                                        <i class="fas fa-user-plus"></i>
-                                    </a>
+                                        <a asp-controller="ProjectMembers"
+                                           asp-action="JoinRequest"
+                                           asp-route-projectId="@project.ProjectId"
+                                           class="btn btn-sm btn-outline-light"
+                                           title="Add User to Project">
+                                            <i class="fas fa-user-plus"></i>
+                                        </a>
+                                    }
 
-                                    <form asp-controller="Projects"
-                                          asp-action="DeleteProject"
-                                          asp-route-projectId="@project.ProjectId"
-                                          method="post"
-                                          class="d-inline">
-                                        @Html.AntiForgeryToken()
-                                        <button type="submit"
-                                                class="btn btn-sm btn-outline-light"
-                                                title="Delete Project">
-                                            <i class="fas fa-trash-alt"></i>
-                                        </button>
-                                    </form>
+                                    @if (project.UserRole == FlowForge.Core.Enums.ProjectRole.Creator)
+                                    {
+                                        <form asp-controller="Projects"
+                                              asp-action="DeleteProject"
+                                              asp-route-projectId="@project.ProjectId"
+                                              method="post"
+                                              class="d-inline">
+                                            @Html.AntiForgeryToken()
+                                            <button type="submit"
+                                                    class="btn btn-sm btn-outline-light"
+                                                    title="Delete Project">
+                                                <i class="fas fa-trash-alt"></i>
+                                            </button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <form asp-controller="Projects"
+                                              asp-action="LeaveProject"
+                                              asp-route-projectId="@project.ProjectId"
+                                              method="post"
+                                              class="d-inline">
+                                            @Html.AntiForgeryToken()
+                                            <button type="submit"
+                                                    class="btn btn-sm btn-outline-light"
+                                                    title="Leave Project">
+                                                <i class="fas fa-sign-out-alt"></i>
+                                            </button>
+                                        </form>
+                                    }
                                 </div>
                             </div>
                         </div>
