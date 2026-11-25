@@ -195,6 +195,7 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
             return false;
         }
         taskToUpdate.ScheduleDateTime = task.ScheduleDateTime;
+        taskToUpdate.LastRemindedScheduleAt = task.LastRemindedScheduleAt;
         taskToUpdate.IsRecurring = task.IsRecurring;
         taskToUpdate.RecurringInterval = task.RecurringInterval;
         await _context.SaveChangesAsync();

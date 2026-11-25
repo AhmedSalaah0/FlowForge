@@ -142,6 +142,7 @@ public class TaskService(ITaskRepository taskRepository, IProjectService project
             ?? throw new KeyNotFoundException("Task not found.");
 
         task.ScheduleDateTime = request.ScheduleDateTime.UtcDateTime;
+        task.LastRemindedScheduleAt = null;
         task.IsRecurring = request.IsRecurring;
         task.RecurringInterval = request.IsRecurring ? request.RecurringInterval : 0;
 
@@ -232,9 +233,14 @@ public class TaskService(ITaskRepository taskRepository, IProjectService project
             return false;
         }
 
-        DateTime scheduledDateTime = request.ScheduleDate.ToDateTime(request.ScheduleTime);
+        DateTime scheduledDateTime = DateTime.SpecifyKind(request.ScheduleDate.ToDateTime(request.ScheduleTime), DateTimeKind.Utc);
+        if (request.IsRecurring && !AllowedIntervals.Contains(request.RecurringInterval))
+        {
+            throw new ArgumentException("RecurringInterval must be 1, 7, 14, or 30 days.");
+        }
 
         task.ScheduleDateTime = scheduledDateTime;
+        task.LastRemindedScheduleAt = null;
         task.IsRecurring = request.IsRecurring;
         task.RecurringInterval = request.IsRecurring ? request.RecurringInterval : 0;
 
@@ -259,6 +265,7 @@ public class TaskService(ITaskRepository taskRepository, IProjectService project
             return false;
         }
         task.ScheduleDateTime = null;
+        task.LastRemindedScheduleAt = null;
         task.IsRecurring = false;
         task.RecurringInterval = 0;
         await taskRepository.UpdateTaskSchedule(task);

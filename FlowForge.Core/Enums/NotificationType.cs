@@ -11,5 +11,6 @@ namespace FlowForge.Core.Enums
         JOIN_REQUEST,
         INFO,
         ALERT,
+        REMINDER,
     }
 }
