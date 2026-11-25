@@ -16,7 +16,7 @@ public class TaskResponse
     public Guid? SectionId { get; set; }
     public string SectionName { get; set; } = "General";
     public Guid ProjectId { get; set; }
-    public ApplicationUser Assignee { get; set; }
+    public ProjectMember Assignee { get; set; }
     public ProjectTaskStatus Status { get; set; }
     public int? Order { get; set; }
 

@@ -13,7 +13,7 @@ public class TaskUpdateRequest
         public Guid MemberId { get; set; }
         public ProjectTaskStatus Status { get; set; }
         public Guid? AssigneeId { get; set; }
-        public ApplicationUser? Assignee { get; set; }
+        public ProjectMember? Assignee { get; set; }
 
     public ProjectTask ToTask()
         {

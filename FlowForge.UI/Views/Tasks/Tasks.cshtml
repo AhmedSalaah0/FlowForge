@@ -217,7 +217,7 @@
                                             data-bs-toggle="dropdown"
                                             aria-expanded="false"
                                             style="font-size: 0.8rem;">
-                                        <span id="Assignee-span-@task.TaskId">@(task.Assignee?.PersonName ?? "Unassigned")</span>
+                                        <span id="Assignee-span-@task.TaskId">@(task.Assignee?.Member?.PersonName ?? "Unassigned")</span>
                                         <i class="fas fa-user ms-1 small" aria-hidden="true"></i>
                                     </button>
 
@@ -226,7 +226,7 @@
                                         {
                                             <li>
                                                 <button type="button"
-                                                        class="dropdown-item d-flex align-items-center gap-2 assignee-option @(task.Assignee?.Id == person.MemberId ? "active" : "")"
+                                                        class="dropdown-item d-flex align-items-center gap-2 assignee-option @(task.Assignee?.MemberId == person.MemberId ? "active" : "")"
                                                         data-task-id="@task.TaskId"
                                                         data-project-id = "@task.ProjectId"
                                                         data-assignee-id="@person.MemberId"

@@ -1,7 +1,6 @@
 ﻿using FlowForge.Core.Domain.Entities;
 using FlowForge.Core.DTO;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.SignalR;
 using System.Threading.Tasks;
 using System;

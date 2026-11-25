@@ -27,13 +27,13 @@ namespace FlowForge.UI.Controllers
 
             try
             {
+                ViewBag.ProjectId = projectId;
                 var tasks = await taskService.GetAllProjectTasks(user.Id, projectId);
                 if (tasks == null)
                 {
                     return BadRequest("Error");
                 }
 
-                ViewBag.ProjectId = projectId;
                 var project = await projectService.GetProjectById(user.Id, projectId);
                 var members = project.ProjectMembers
                     .Where(pm => pm.MembershipStatus == MembershipStatus.ACCEPTED)
@@ -44,6 +44,10 @@ namespace FlowForge.UI.Controllers
             }
             catch (Exception ex)
             {
+                if (ex.Message.Contains("Join_Allowed"))
+                {
+                    return View("~/Views/Projects/JoinProject.cshtml", projectId);
+                }
                 logger.LogError(ex, "Error fetching tasks for project {ProjectId}", projectId);
                 return StatusCode(500, "Internal server error");
             }

@@ -69,6 +69,7 @@ namespace FlowForge.Infrastructure.DatabaseContext
                 .HasOne(t => t.Assignee)
                 .WithMany()
                 .HasForeignKey(t => new { t.AssigneeId, t.ProjectId })
+                .HasPrincipalKey(pm => new { pm.MemberId, pm.ProjectId })
                 .OnDelete(DeleteBehavior.Restrict);
             
             modelBuilder.Entity<ProjectMember>()
