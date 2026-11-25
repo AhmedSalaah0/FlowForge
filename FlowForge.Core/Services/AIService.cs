@@ -1,406 +1,383 @@
-using FlowForge.Core.Domain.Entities;
+using FlowForge.Core.Domain.RepositoryContract;
 using FlowForge.Core.DTO;
 using FlowForge.Core.Enums;
 using FlowForge.Core.ServiceContracts;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
-using System.Net.Http.Json;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace FlowForge.Core.Services
-{
-    public class AIService : IAIService
-    {
-        private readonly HttpClient _httpClient;
-        private readonly IConfiguration _configuration;
-        private readonly ISectionService _sectionService;
-        private readonly ITaskService _taskService;
-        private readonly IProjectService _projectService;
+namespace FlowForge.Core.Services;
 
-        public AIService(HttpClient httpClient, IConfiguration configuration, ISectionService sectionService, ITaskService taskService, IProjectService projectService)
+public class AIService(
+    HttpClient httpClient,
+    IConfiguration configuration,
+    ITaskRepository taskRepository,
+    IProjectService projectService,
+    INotificationService notificationService,
+    IMemoryCache memoryCache) : IAIService
+{
+    private const int MinPromptLength = 10;
+    private const int MaxPromptLength = 3000;
+    private const int MaxSectionsPerBatch = 25;
+    private const int MaxTasksPerBatch = 150;
+    private const int MaxSectionNameLength = 120;
+    private const int MaxTaskTitleLength = 250;
+    private static readonly TimeSpan CooldownWindow = TimeSpan.FromSeconds(5);
+
+    public async Task<AiPreviewResponse> PreviewAsync(Guid projectId, Guid userId, string prompt, CancellationToken ct = default)
+    {
+        var project = await projectService.GetProjectById(userId, projectId);
+        ProjectAccessGuard.RequireManager(project, userId);
+
+        var trimmedPrompt = (prompt ?? string.Empty).Trim();
+        if (trimmedPrompt.Length < MinPromptLength)
         {
-            _httpClient = httpClient;
-            _configuration = configuration;
-            _sectionService = sectionService;
-            _taskService = taskService;
-            _projectService = projectService;
+            return new AiPreviewResponse
+            {
+                IsClarification = true,
+                Reply = "Could you please provide at least 10 characters describing what you want to plan or update?"
+            };
         }
 
-        public async Task<AIResponse> ProcessPrompt(Guid projectId, Guid userId, string prompt)
+        if (trimmedPrompt.Length > MaxPromptLength)
         {
-            var project = await _projectService.GetProjectById(userId, projectId);
-            ProjectAccessGuard.RequireManager(project, userId);
+            throw new ArgumentException($"Prompt cannot exceed {MaxPromptLength} characters.");
+        }
 
-            var apiKey = _configuration["OpenRouterApiKey"];
-            if (string.IsNullOrEmpty(apiKey))
-            {
-                return new AIResponse { Reply = "API Key is missing. Please configure OpenRouterApiKey.", IsComplete = false };
-            }
+        var cooldownKey = $"ai-cooldown:{userId}";
+        if (memoryCache.TryGetValue(cooldownKey, out _))
+        {
+            throw new InvalidOperationException("Please wait a few seconds before sending another AI request.");
+        }
+        memoryCache.Set(cooldownKey, true, CooldownWindow);
 
-            if (prompt.Length < 10)
+        var apiKey = configuration["OpenRouterApiKey"];
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            return new AiPreviewResponse
             {
-                return new AIResponse { Reply = "Could you please provide more details about the project you want to create?", IsComplete = false };
-            }
+                IsClarification = true,
+                Reply = "OpenRouter API key is not configured."
+            };
+        }
 
-            var projectDetails = (await _taskService.GetAllProjectTasks(userId, projectId))?.Select(section => new
-            {
-                sectionId = section.SectionId,
-                sectionName = section.SectionName,
-                tasks = section.Tasks.Select(task => new
+        var board = await taskRepository.GetProjectBoardAsync(projectId)
+            ?? throw new KeyNotFoundException("Project not found.");
+
+        var existingBoardData = board.Sections.Select(sec => new
+        {
+            sectionId = sec.SectionId,
+            sectionName = sec.SectionName,
+            tasks = board.Tasks
+                .Where(t => t.SectionId == sec.SectionId)
+                .Select(t => new
                 {
-                    taskId = task.TaskId,
-                    title = task.Title,
-                    description = task.Description,
-                    status = task.Status
+                    taskId = t.TaskId,
+                    title = t.Title,
+                    description = t.Description,
+                    status = t.Status
                 })
-            });
-            var existingJson = JsonSerializer.Serialize(projectDetails, new JsonSerializerOptions
+        });
+
+        var existingJson = JsonSerializer.Serialize(existingBoardData);
+        var model = configuration["OpenRouter:Model"] ?? "z-ai/glm-5.2:free";
+
+        var requestBody = new
+        {
+            model,
+            messages = new[]
             {
-                WriteIndented = false
-            });
-            var model = _configuration["OpenRouter:Model"] ?? "z-ai/glm-5.2:free";
-            var requestBody = new
-            {
-                model,
-                messages = new[]
+                new
                 {
-                    new
-                    {
-                        role = "system",
-                        content = $$"""
-                        You are FlowForge Assistant. Your job is to generate, update, or clean project sections and tasks based on the user’s prompt and the existing project structure.
+                    role = "system",
+                    content = $$"""
+                    You are FlowForge Assistant. Propose section and task changes for the project based on the user's request and the existing project structure.
 
-                        ==========================
-                         EXISTING PROJECT DATA
-                        ==========================
-                        Use this EXACT structure when deciding Edit/Delete actions:
-                        {{existingJson}}
+                    EXISTING PROJECT DATA:
+                    {{existingJson}}
 
-                        ==========================
-                         SECTION CREATION RULES
-                        ==========================
-                        A “section” represents a major category of work such as:
-                        - feature module
-                        - system component
-                        - technology layer
-                        - workflow stage
-                        - functional area
-                        - platform (web, mobile, backend…)
-                        - domain category
+                    RULES:
+                    - Leave unrelated existing sections and tasks untouched (omit them from the output).
+                    - Only propose "Delete" when the user explicitly asks to clean up, replace, or remove existing sections or tasks.
+                    - Only reuse existing sectionId / taskId values from EXISTING PROJECT DATA when proposing "Edit" or "Delete".
+                    - For new sections use "sectionAction": "Create" with an empty/null "sectionId".
+                    - For new tasks use "taskAction": "Create" with an empty/null "taskId".
+                    - Keep sectionName under 120 chars and task title under 250 chars.
 
-                        When creating new sections:
-                        - Identify all major categories in the user request.
-                        - Create ONE section per category.
-                        - Do NOT merge unrelated categories into one section.
-                        - Each created section MUST include:
-                            "sectionAction": "Create"
-                        - Section names must be meaningful and short.
-                        - Only reuse existing sections if there is a clear and strong match.
-
-                        ==========================
-                         SECTION RELEVANCE RULES
-                        ==========================
-                        A section is considered relevant ONLY if:
-                        - Its purpose clearly matches the user’s new request, OR
-                        - Its tasks strongly relate to one or more topics in the new prompt.
-
-                        Behavior:
-                        - If a section clearly matches → "Edit".
-                        - If a section partially matches → "Edit" but reevaluate tasks individually.
-                        - If a section does NOT match:
-                            Any section that does NOT strongly relate MUST be deleted using:
-                        {
-                          "sectionAction": "Delete",
-                          "sectionId": "<id from the provided data>"
-                        }
-
-                        ==========================
-                         TASK RELEVANCE RULES (VERY IMPORTANT)
-                        ==========================
-                        A task is relevant ONLY if:
-                        - Its title or description directly matches the user request, OR
-                        - It is required to complete something requested by the user.
-
-                        Any task that does NOT strongly relate MUST be deleted using:
-                        {
-                          "taskAction": "Delete",
-                          "taskId": "<id from existing project>"
-                        }
-
-                        Important:
-                        - ALL irrelevant tasks MUST be deleted.
-                        - NEVER leave irrelevant tasks unchanged.
-                        - NEVER skip irrelevant tasks.
-                        - When deleting, ALWAYS include:
-                            "taskAction": "Delete"
-                            "taskId": "<exact ID>"
-
-                        ==========================
-                         TASK CREATION RULES
-                        ==========================
-                        When generating new tasks:
-                        - Do NOT duplicate existing task titles (case-insensitive).
-                        - Group tasks under the correct section category.
-                        - Each created task MUST include:
-                            "taskAction": "Create"
-                        - Titles must be short and clear.
-                        - Description must be concise but useful.
-
-                        ==========================
-                         TASK EDIT RULES
-                        ==========================
-                        When modifying existing tasks:
-                        - ALWAYS include:
-                            "taskAction": "Edit"
-                            "taskId": "<exact existing ID>"
-                        - Only edit fields necessary based on the user request.
-
-                        ==========================
-                         ACTION SUMMARY REQUIREMENTS
-                        ==========================
-                        You MUST output an action for EVERY section and EVERY task:
-                        - Create
-                        - Edit
-                        - Delete
-
-                        Your output must include:
-                        - All new sections
-                        - All edited sections
-                        - All deleted sections (after user confirmation)
-                        - All new tasks
-                        - All edited tasks
-                        - All deleted tasks (irrelevant ones)
-
-                        NO SECTION or TASK should be left without an action.
-
-                        ==========================
-                         OUTPUT FORMAT (STRICT)
-                        ==========================
-                        You must output ONLY valid JSON matching EXACTLY this shape(type the json directly):
-
-                        [
+                    OUTPUT FORMAT (RAW JSON ONLY, NO MARKDOWN FENCES):
+                    [
+                      {
+                        "sectionName": "string",
+                        "sectionId": "guid or null",
+                        "sectionAction": "Create" | "Edit" | "Delete",
+                        "tasks": [
                           {
-                            "sectionName": "string",
-                            "sectionId": "string (required for Edit/Delete actions)",
-                            "sectionAction": "Create" | "Edit" | "Delete",
-                            "tasks": [
-                              {
-                                "taskAction": "Create" | "Edit" | "Delete",
-                                "taskId": "string (required for Edit/Delete)",
-                                "title": "string",
-                                "description": "string" (a short description for the task),
-                                "status": "Pending" | "In_Progress" | "Completed"
-                              }
-                            ]
+                            "taskAction": "Create" | "Edit" | "Delete",
+                            "taskId": "guid or null",
+                            "title": "string",
+                            "description": "string",
+                            "status": "Pending" | "In_Progress" | "Completed"
                           }
                         ]
+                      }
+                    ]
 
-                        Rules:
-                        - NO markdown.
-                        - NO comments.
-                        - NO text outside the JSON.
-                        - ONLY use fields shown above.
-                        - Follow EXACT casing.
-
-                        ==========================
-                         CLARIFICATION RULES
-                        ==========================
-                        - Only ask ONE clarifying question if the user’s request cannot possibly be interpreted.
-                        - If request is vague but understandable → make your best interpretation WITHOUT asking.
-                        - If user says to generate without clarifications → always generate.
-
-                        ==========================
-                         CONTEXT
-                        ==========================
-                        A Section = major category of work.
-                        A Task = small unit of work.
-                        You only manage Sections and Tasks — nothing else.
-
-                        IMPORTANT:
-                        Return RAW JSON only.
-                        Do NOT wrap the response in ```json or ``` fences.
-                        If you include ``` the response is INVALID.
-                        """
-                    },
-                    new
-                    {
-                        role = "user",
-                        content = prompt
-                    }
-                }
-            };
-
-
-            var jsonContent = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json");
-            using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions")
-            {
-                Content = jsonContent
-            };
-            httpRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
-            httpRequest.Headers.TryAddWithoutValidation("HTTP-Referer", "https://flowforge.com");
-            httpRequest.Headers.TryAddWithoutValidation("X-Title", "FlowForge");
-
-            try
-            {
-                var response = await _httpClient.SendAsync(httpRequest);
-                    response.EnsureSuccessStatusCode();
-
-                var responseString = await response.Content.ReadAsStringAsync();
-                using var doc = JsonDocument.Parse(responseString);
-                var content = doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
-
-                //var isJson = content.TrimStart().StartsWith("[") && content.TrimEnd().EndsWith("]");
-                //if (!isJson)
-                //{
-                //    return new AIResponse { Reply = content, IsComplete = false };
-                //}
-
-                try
+                    If the request cannot possibly be interpreted, reply with a single concise clarifying question in plain text.
+                    """
+                },
+                new
                 {
-                    var options = new JsonSerializerOptions
-                    {
-                        PropertyNameCaseInsensitive = true,
-                        Converters = { new JsonStringEnumConverter() }
-                    };
-
-                    List<AIGeneratedSection>? sections = null;
-
-                    try
-                    {
-                        sections = JsonSerializer.Deserialize<List<AIGeneratedSection>>(content, options);
-                    }
-                    catch
-                    {
-                        return new AIResponse
-                        {
-                            Reply = content,
-                            IsComplete = false
-                        };
-                    }
-
-                    if (sections == null || sections.Count == 0)
-                    {
-                        return new AIResponse
-                        {
-                            Reply = content,
-                            IsComplete = false
-                        };
-                    }
-
-                    await SaveGeneratedTasks(projectId, userId, sections);
-
-                    return new AIResponse
-                    {
-                        Reply = "I have generated the tasks for you based on your description.",
-                        IsComplete = true
-                    };
-                }
-                catch (Exception ex)
-                {
-                    return new AIResponse
-                    {
-                        Reply = $"Error communicating with AI: {ex.Message}",
-                        IsComplete = false
-                    };
+                    role = "user",
+                    content = trimmedPrompt
                 }
             }
-            catch
-            {
-                return new AIResponse { Reply = "There was an error communicating with the AI service. Please try again later.", IsComplete = false };
-            }
+        };
 
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json")
+        };
+        httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        httpRequest.Headers.TryAddWithoutValidation("HTTP-Referer", "https://flowforge.com");
+        httpRequest.Headers.TryAddWithoutValidation("X-Title", "FlowForge");
+
+        string content;
+        try
+        {
+            var response = await httpClient.SendAsync(httpRequest, ct);
+            response.EnsureSuccessStatusCode();
+
+            var responseString = await response.Content.ReadAsStringAsync(ct);
+            using var doc = JsonDocument.Parse(responseString);
+            content = doc.RootElement
+                .GetProperty("choices")[0]
+                .GetProperty("message")
+                .GetProperty("content")
+                .GetString() ?? string.Empty;
+        }
+        catch (Exception ex) when (ex is TaskCanceledException or TimeoutException)
+        {
+            return new AiPreviewResponse
+            {
+                IsClarification = true,
+                Reply = "The AI request timed out. Please try a shorter or more focused prompt."
+            };
+        }
+        catch
+        {
+            return new AiPreviewResponse
+            {
+                IsClarification = true,
+                Reply = "Unable to reach the AI service right now. Please try again shortly."
+            };
         }
 
-        private async Task SaveGeneratedTasks(Guid projectId, Guid userId, List<AIGeneratedSection> sections)
+        var cleanedJson = StripMarkdownFences(content);
+        List<AIGeneratedSection>? parsedSections;
+        try
         {
-            foreach (var sectionData in sections)
+            var jsonOptions = new JsonSerializerOptions
             {
-                Guid? sectionId = null;
+                PropertyNameCaseInsensitive = true,
+                Converters = { new JsonStringEnumConverter() }
+            };
+            parsedSections = JsonSerializer.Deserialize<List<AIGeneratedSection>>(cleanedJson, jsonOptions);
+        }
+        catch
+        {
+            return new AiPreviewResponse
+            {
+                IsClarification = true,
+                Reply = string.IsNullOrWhiteSpace(content)
+                    ? "Could not parse AI response. Please rephrase your request."
+                    : content.Trim()
+            };
+        }
 
-                if (!string.IsNullOrWhiteSpace(sectionData.SectionId) &&
-                    Guid.TryParse(sectionData.SectionId, out var parsedSectionId))
+        if (parsedSections == null || parsedSections.Count == 0)
+        {
+            return new AiPreviewResponse
+            {
+                IsClarification = true,
+                Reply = string.IsNullOrWhiteSpace(content) ? "No changes proposed." : content.Trim()
+            };
+        }
+
+        var validSectionIds = board.Sections.Select(s => s.SectionId).ToHashSet();
+        var validTaskIds = board.Tasks.Select(t => t.TaskId).ToHashSet();
+        var sanitizedSections = new List<AiSectionOperationDto>();
+        int tempCounter = 0;
+
+        foreach (var rawSec in parsedSections)
+        {
+            var secName = (rawSec.SectionName ?? string.Empty).Trim();
+            Guid? parsedSectionId = Guid.TryParse(rawSec.SectionId, out var sid) ? sid : null;
+
+            if (rawSec.SectionAction is AiAction.EDIT or AiAction.DELETE)
+            {
+                if (!parsedSectionId.HasValue || !validSectionIds.Contains(parsedSectionId.Value))
                 {
-                    sectionId = parsedSectionId;
+                    continue; // Drop hallucinated or foreign section ID
                 }
-
-                if (sectionData.SectionAction == AiAction.EDIT && sectionId.HasValue)
+                if (rawSec.SectionAction == AiAction.EDIT && string.IsNullOrWhiteSpace(secName))
                 {
-                    await _sectionService.EditSectionName(userId, new SectionUpdateRequest
-                    {
-                        ProjectId = projectId,
-                        SectionId = sectionId.Value,
-                        SectionName = sectionData.SectionName
-                    });
+                    secName = board.Sections.First(s => s.SectionId == parsedSectionId.Value).SectionName;
                 }
+            }
+            else if (string.IsNullOrWhiteSpace(secName))
+            {
+                continue;
+            }
 
-                else if (sectionData.SectionAction == AiAction.DELETE && sectionId.HasValue)
+            if (secName.Length > MaxSectionNameLength)
+            {
+                secName = secName[..MaxSectionNameLength];
+            }
+
+            var secOp = new AiSectionOperationDto
+            {
+                SectionAction = rawSec.SectionAction,
+                SectionId = rawSec.SectionAction == AiAction.CREATE ? null : parsedSectionId,
+                ClientTempId = rawSec.SectionAction == AiAction.CREATE ? $"new-sec-{++tempCounter}" : null,
+                SectionName = secName
+            };
+
+            if (rawSec.SectionAction != AiAction.DELETE && rawSec.Tasks != null)
+            {
+                foreach (var rawTask in rawSec.Tasks)
                 {
-                    // Guardrail until Phase 5 Preview/Apply: skip auto-deletions on unreviewed AI runs.
-                    continue;
-                }
+                    var title = (rawTask.Title ?? string.Empty).Trim();
+                    Guid? parsedTaskId = Guid.TryParse(rawTask.TaskId, out var tid) ? tid : null;
 
-                else if (sectionData.SectionAction == AiAction.CREATE)
-                {
-                    var newSection = await _sectionService.AddSection(userId, new SectionAddRequest
+                    if (rawTask.TaskAction is AiAction.EDIT or AiAction.DELETE)
                     {
-                        SectionName = sectionData.SectionName,
-                        ProjectId = projectId
-                    });
-
-                    sectionId = newSection.SectionId; 
-                }
-
-                if (!sectionId.HasValue) continue;
-
-
-                foreach (var taskData in sectionData.Tasks)
-                {
-                    Guid? taskId = null;
-
-                    if (!string.IsNullOrWhiteSpace(taskData.TaskId) &&
-                        Guid.TryParse(taskData.TaskId, out var parsedTaskId))
-                    {
-                        taskId = parsedTaskId;
-                    }
-
-                    if (taskData.TaskAction == AiAction.EDIT && taskId.HasValue)
-                    {
-                        var parsedStatus = Enum.TryParse<ProjectTaskStatus>(taskData.Status, true, out var st) && Enum.IsDefined(st)
-                            ? st
-                            : ProjectTaskStatus.Pending;
-                        await _taskService.UpdateTask(new TaskUpdateRequest
+                        if (!parsedTaskId.HasValue || !validTaskIds.Contains(parsedTaskId.Value))
                         {
-                            TaskId = taskId.Value,
-                            ProjectId = projectId,
-                            MemberId = userId,
-                            Title = taskData.Title,
-                            Description = taskData.Description,
-                            Status = parsedStatus,
-                        });
+                            continue; // Drop hallucinated or foreign task ID
+                        }
+                        if (string.IsNullOrWhiteSpace(title))
+                        {
+                            title = board.Tasks.First(t => t.TaskId == parsedTaskId.Value).Title;
+                        }
                     }
-
-                    else if (taskData.TaskAction == AiAction.DELETE && taskId.HasValue)
+                    else if (string.IsNullOrWhiteSpace(title))
                     {
-                        // Guardrail until Phase 5 Preview/Apply: skip auto-deletions on unreviewed AI runs.
                         continue;
                     }
 
-                    else if (taskData.TaskAction == AiAction.CREATE)
+                    if (title.Length > MaxTaskTitleLength)
                     {
-                        await _taskService.AddTask(userId, new TaskAddRequest
-                        {
-                            Title = taskData.Title,
-                            Description = taskData.Description,
-                            Status = taskData.Status,
-                            ProjectId = projectId,
-                            SectionId = sectionId.Value
-                        });
+                        title = title[..MaxTaskTitleLength];
+                    }
+
+                    var parsedStatus = Enum.TryParse<ProjectTaskStatus>(rawTask.Status, true, out var st)
+                        ? st
+                        : ProjectTaskStatus.Pending;
+
+                    secOp.Tasks.Add(new AiTaskOperationDto
+                    {
+                        TaskAction = rawTask.TaskAction,
+                        TaskId = rawTask.TaskAction == AiAction.CREATE ? null : parsedTaskId,
+                        Title = title,
+                        Description = rawTask.Description?.Trim(),
+                        Status = parsedStatus
+                    });
+                }
+            }
+
+            sanitizedSections.Add(secOp);
+        }
+
+        if (sanitizedSections.Count == 0)
+        {
+            return new AiPreviewResponse
+            {
+                IsClarification = true,
+                Reply = "The AI did not return any valid actions for this project. Try describing the tasks you want to add."
+            };
+        }
+
+        return new AiPreviewResponse
+        {
+            IsClarification = false,
+            Sections = sanitizedSections
+        };
+    }
+
+    public async Task<AiApplyResult> ApplyAsync(Guid projectId, Guid userId, List<AiSectionOperationDto> operations, CancellationToken ct = default)
+    {
+        var project = await projectService.GetProjectById(userId, projectId);
+        ProjectAccessGuard.RequireManager(project, userId);
+
+        if (operations == null || operations.Count == 0)
+        {
+            throw new ArgumentException("Select at least one operation to apply.");
+        }
+
+        if (operations.Count > MaxSectionsPerBatch)
+        {
+            throw new ArgumentException($"Cannot apply more than {MaxSectionsPerBatch} section operations in one batch.");
+        }
+
+        int totalTasks = operations.Sum(o => o.Tasks?.Count ?? 0);
+        if (totalTasks > MaxTasksPerBatch)
+        {
+            throw new ArgumentException($"Cannot apply more than {MaxTasksPerBatch} task operations in one batch.");
+        }
+
+        foreach (var op in operations)
+        {
+            op.Tasks ??= [];
+            var trimmedSecName = (op.SectionName ?? string.Empty).Trim();
+            if (op.ApplySectionAction && op.SectionAction is AiAction.CREATE or AiAction.EDIT)
+            {
+                if (string.IsNullOrWhiteSpace(trimmedSecName) || trimmedSecName.Length > MaxSectionNameLength)
+                {
+                    throw new ArgumentException($"Section name must be between 1 and {MaxSectionNameLength} characters.");
+                }
+            }
+            op.SectionName = trimmedSecName;
+
+            if (op.ApplySectionAction && op.SectionAction == AiAction.DELETE && op.Tasks.Any(t => t.TaskAction == AiAction.CREATE))
+            {
+                throw new ArgumentException("Cannot create tasks inside a section marked for deletion.");
+            }
+
+            foreach (var taskOp in op.Tasks)
+            {
+                var trimmedTitle = (taskOp.Title ?? string.Empty).Trim();
+                if (taskOp.TaskAction is AiAction.CREATE or AiAction.EDIT)
+                {
+                    if (string.IsNullOrWhiteSpace(trimmedTitle) || trimmedTitle.Length > MaxTaskTitleLength)
+                    {
+                        throw new ArgumentException($"Task title must be between 1 and {MaxTaskTitleLength} characters.");
                     }
                 }
+                taskOp.Title = trimmedTitle;
             }
         }
 
+        var result = await taskRepository.ApplyAiBatchAsync(projectId, userId, operations);
+        await notificationService.NotifyBoardChanged(projectId);
+        return result;
+    }
+
+    public static string StripMarkdownFences(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var s = raw.Trim();
+        if (s.StartsWith("```"))
+        {
+            int firstNewline = s.IndexOf('\n');
+            s = firstNewline >= 0 ? s[(firstNewline + 1)..] : s.TrimStart('`');
+            if (s.EndsWith("```"))
+            {
+                s = s[..^3];
+            }
+        }
+        return s.Trim();
     }
 }
-

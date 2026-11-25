@@ -1,9 +1,9 @@
 ﻿using FlowForge.Core.DTO;
 
-namespace FlowForge.Core.ServiceContracts
+namespace FlowForge.Core.ServiceContracts;
+
+public interface IAIService
 {
-    public interface IAIService
-    {
-        Task<AIResponse> ProcessPrompt(Guid projectId, Guid userId, string prompt);
-    }
+    Task<AiPreviewResponse> PreviewAsync(Guid projectId, Guid userId, string prompt, CancellationToken ct = default);
+    Task<AiApplyResult> ApplyAsync(Guid projectId, Guid userId, List<AiSectionOperationDto> operations, CancellationToken ct = default);
 }

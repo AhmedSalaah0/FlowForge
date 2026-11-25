@@ -230,4 +230,163 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
     {
         return _context.Database.BeginTransactionAsync();
     }
+
+    public async Task<AiApplyResult> ApplyAiBatchAsync(Guid projectId, Guid userId, List<AiSectionOperationDto> operations)
+    {
+        var result = new AiApplyResult();
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        var tempSectionMap = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        var nextOrderBySection = new Dictionary<Guid, decimal>();
+
+        // 1. Create sections
+        foreach (var secOp in operations.Where(o => o.ApplySectionAction && o.SectionAction == AiAction.CREATE))
+        {
+            var newSection = new ProjectSection
+            {
+                SectionId = Guid.NewGuid(),
+                ProjectId = projectId,
+                SectionName = secOp.SectionName.Trim(),
+                CreatedById = userId
+            };
+            await _context.Sections.AddAsync(newSection);
+            secOp.SectionId = newSection.SectionId;
+            if (!string.IsNullOrWhiteSpace(secOp.ClientTempId))
+            {
+                tempSectionMap[secOp.ClientTempId] = newSection.SectionId;
+            }
+            nextOrderBySection[newSection.SectionId] = 1024m;
+            result.SectionsCreated++;
+        }
+
+        await _context.SaveChangesAsync();
+
+        // 2. Edit sections
+        foreach (var secOp in operations.Where(o => o.ApplySectionAction && o.SectionAction == AiAction.EDIT && o.SectionId.HasValue))
+        {
+            var existingSection = await _context.Sections
+                .FirstOrDefaultAsync(s => s.SectionId == secOp.SectionId!.Value && s.ProjectId == projectId);
+            if (existingSection == null)
+            {
+                result.SkippedWarnings.Add($"Section '{secOp.SectionName}' no longer exists and was skipped.");
+                continue;
+            }
+
+            existingSection.SectionName = secOp.SectionName.Trim();
+            result.SectionsEdited++;
+        }
+
+        await _context.SaveChangesAsync();
+
+        // 3. Create tasks
+        foreach (var secOp in operations.Where(o => o.SectionAction != AiAction.DELETE))
+        {
+            Guid? resolvedSectionId = null;
+            if (secOp.SectionId.HasValue && secOp.SectionId.Value != Guid.Empty)
+            {
+                var exists = await _context.Sections.AnyAsync(s => s.SectionId == secOp.SectionId.Value && s.ProjectId == projectId);
+                if (exists) resolvedSectionId = secOp.SectionId.Value;
+            }
+            else if (!string.IsNullOrWhiteSpace(secOp.ClientTempId) && tempSectionMap.TryGetValue(secOp.ClientTempId, out var mappedId))
+            {
+                resolvedSectionId = mappedId;
+            }
+
+            foreach (var taskOp in secOp.Tasks.Where(t => t.TaskAction == AiAction.CREATE))
+            {
+                if (!resolvedSectionId.HasValue)
+                {
+                    result.SkippedWarnings.Add($"Skipped creating task '{taskOp.Title}' because its target section no longer exists.");
+                    continue;
+                }
+
+                if (!nextOrderBySection.TryGetValue(resolvedSectionId.Value, out var nextOrder))
+                {
+                    var currentMax = await _context.Tasks
+                        .Where(t => t.ProjectId == projectId && t.SectionId == resolvedSectionId.Value)
+                        .MaxAsync(t => t.Order);
+                    nextOrder = (currentMax ?? 0m) + 1024m;
+                }
+
+                var newTask = new ProjectTask
+                {
+                    TaskId = Guid.NewGuid(),
+                    ProjectId = projectId,
+                    SectionId = resolvedSectionId.Value,
+                    CreatedById = userId,
+                    CreatedAt = DateTime.UtcNow,
+                    Title = taskOp.Title.Trim(),
+                    Description = taskOp.Description?.Trim(),
+                    Status = taskOp.Status,
+                    Order = nextOrder
+                };
+
+                nextOrderBySection[resolvedSectionId.Value] = nextOrder + 1024m;
+                await _context.Tasks.AddAsync(newTask);
+                result.TasksCreated++;
+            }
+        }
+
+        // 4. Edit tasks (Title, Description, Status only)
+        foreach (var secOp in operations)
+        {
+            foreach (var taskOp in secOp.Tasks.Where(t => t.TaskAction == AiAction.EDIT && t.TaskId.HasValue))
+            {
+                var existingTask = await _context.Tasks
+                    .FirstOrDefaultAsync(t => t.TaskId == taskOp.TaskId!.Value && t.ProjectId == projectId);
+                if (existingTask == null)
+                {
+                    result.SkippedWarnings.Add($"Task '{taskOp.Title}' no longer exists and could not be updated.");
+                    continue;
+                }
+
+                existingTask.Title = taskOp.Title.Trim();
+                existingTask.Description = taskOp.Description?.Trim();
+                existingTask.Status = taskOp.Status;
+                result.TasksEdited++;
+            }
+        }
+
+        // 5. Delete tasks
+        foreach (var secOp in operations)
+        {
+            foreach (var taskOp in secOp.Tasks.Where(t => t.TaskAction == AiAction.DELETE && t.TaskId.HasValue))
+            {
+                var existingTask = await _context.Tasks
+                    .FirstOrDefaultAsync(t => t.TaskId == taskOp.TaskId!.Value && t.ProjectId == projectId);
+                if (existingTask == null)
+                {
+                    result.SkippedWarnings.Add($"Task '{taskOp.Title}' was already deleted.");
+                    continue;
+                }
+
+                _context.Tasks.Remove(existingTask);
+                result.TasksDeleted++;
+            }
+        }
+
+        // 6. Delete sections
+        foreach (var secOp in operations.Where(o => o.ApplySectionAction && o.SectionAction == AiAction.DELETE && o.SectionId.HasValue))
+        {
+            var existingSection = await _context.Sections
+                .Include(s => s.Tasks)
+                .FirstOrDefaultAsync(s => s.SectionId == secOp.SectionId!.Value && s.ProjectId == projectId);
+            if (existingSection == null)
+            {
+                result.SkippedWarnings.Add($"Section '{secOp.SectionName}' was already deleted.");
+                continue;
+            }
+
+            if (existingSection.Tasks.Count > 0)
+            {
+                _context.Tasks.RemoveRange(existingSection.Tasks);
+            }
+            _context.Sections.Remove(existingSection);
+            result.SectionsDeleted++;
+        }
+
+        await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
+        return result;
+    }
 }
