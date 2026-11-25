@@ -20,6 +20,10 @@ namespace FlowForge.Core.Services
             {
                 throw new ArgumentException("Invalid Project.");
             }
+            if (projectJoinRequest.MemberRole == ProjectRole.Creator)
+            {
+                throw new UnauthorizedAccessException("Cannot invite a user with the Creator role.");
+            }
 
             var existingProject = await projectRepository.GetProjectById(projectJoinRequest.ProjectId);
             if (existingProject == null)
@@ -28,6 +32,18 @@ namespace FlowForge.Core.Services
             }
 
             var projectMembers = await projectRepository.GetProjectMembers(projectJoinRequest.ProjectId);
+            var inviter = ProjectAccessGuard.GetAcceptedMember(projectMembers, projectJoinRequest.AddingUserId)
+                ?? throw new UnauthorizedAccessException("Only accepted project creators or moderators can send invitations.");
+
+            if (inviter.MemberRole == ProjectRole.Member)
+            {
+                throw new UnauthorizedAccessException("Members cannot invite other users.");
+            }
+            if (inviter.MemberRole == ProjectRole.Moderator && projectJoinRequest.MemberRole != ProjectRole.Member)
+            {
+                throw new UnauthorizedAccessException("Moderators can only invite users with the Member role.");
+            }
+
             var existingMember = projectMembers.FirstOrDefault(pm => pm.MemberId == projectJoinRequest.AddedUserId);
 
             if (existingMember != null)
@@ -76,14 +92,24 @@ namespace FlowForge.Core.Services
             var memberToRemove = projectMembers.FirstOrDefault(pm => pm.MemberId == memberId && pm.ProjectId == projectId)
                 ?? throw new ArgumentException("Member not found in the project.");
 
-            if (projectMembers.Any(pm => pm.MemberId == userId && pm.ProjectId == projectId && pm.MemberRole == ProjectRole.Member) && userId != memberId)
-            {
-                throw new UnauthorizedAccessException("Only admin and moderator can remove members from the project.");
-            }
-
             if (memberToRemove.MemberRole == ProjectRole.Creator)
             {
                 throw new UnauthorizedAccessException("Cannot remove the project creator.");
+            }
+
+            var caller = ProjectAccessGuard.GetAcceptedMember(projectMembers, userId)
+                ?? throw new UnauthorizedAccessException("You are not an accepted member of this project.");
+
+            if (userId != memberId)
+            {
+                if (caller.MemberRole == ProjectRole.Member)
+                {
+                    throw new UnauthorizedAccessException("Only creator or moderator can remove members from the project.");
+                }
+                if (caller.MemberRole == ProjectRole.Moderator && memberToRemove.MemberRole != ProjectRole.Member)
+                {
+                    throw new UnauthorizedAccessException("Moderators can only remove regular members.");
+                }
             }
 
             await projectMemberRepository.RemoveProjectMember(memberToRemove);
@@ -224,6 +250,48 @@ namespace FlowForge.Core.Services
                 notification.Message = $"You declined the invitation to join {projectTitle}.";
                 await notificationService.EditNotification(notification);
             }
+            return true;
+        }
+
+        public async Task<bool> JoinPublicProject(Guid userId, Guid projectId)
+        {
+            if (userId == Guid.Empty || projectId == Guid.Empty)
+            {
+                throw new ArgumentException("Invalid user or project ID.");
+            }
+
+            var project = await projectRepository.GetProjectById(projectId)
+                ?? throw new KeyNotFoundException("Project not found.");
+
+            if (project.ProjectVisibility != ProjectVisibility.Public)
+            {
+                throw new UnauthorizedAccessException("Cannot join a private project without an invitation.");
+            }
+
+            var existing = await projectRepository.GetProjectMemberById(projectId, userId);
+            if (existing != null)
+            {
+                if (existing.MembershipStatus == MembershipStatus.ACCEPTED)
+                {
+                    return true;
+                }
+
+                if (existing.MembershipStatus == MembershipStatus.REJECTED)
+                {
+                    existing.MemberRole = ProjectRole.Member;
+                }
+                existing.MembershipStatus = MembershipStatus.ACCEPTED;
+                await projectMemberRepository.UpdateProjectMember(existing);
+                return true;
+            }
+
+            await projectMemberRepository.AddProjectMember(new ProjectMember
+            {
+                ProjectId = projectId,
+                MemberId = userId,
+                MemberRole = ProjectRole.Member,
+                MembershipStatus = MembershipStatus.ACCEPTED
+            });
             return true;
         }
     }

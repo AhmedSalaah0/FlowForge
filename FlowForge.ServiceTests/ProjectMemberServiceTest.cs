@@ -69,9 +69,18 @@ namespace FlowForge.ServiceTests
         [Fact]
         public async Task SendJoinRequest_AlreadyExist_ReturnFalse()
         {
-            var project = _fixure.Build<Project>().With(p => p.ProjectMembers, []).Create();
+            var creatorId = Guid.NewGuid();
+            var project = _fixure.Build<Project>().With(p => p.CreatedById, creatorId).With(p => p.ProjectMembers, []).Create();
+            ProjectMember creator = new()
+            {
+                ProjectId = project.ProjectId,
+                MemberId = creatorId,
+                MemberRole = ProjectRole.Creator,
+                MembershipStatus = MembershipStatus.ACCEPTED
+            };
             ProjectMember member = _fixure.Build<ProjectMember>()
                 .With(m => m.ProjectId, project.ProjectId)
+                .With(m => m.MemberRole, ProjectRole.Member)
                 .With(m => m.MembershipStatus, MembershipStatus.ACCEPTED)
                 .Create();
 
@@ -79,7 +88,7 @@ namespace FlowForge.ServiceTests
                 .ReturnsAsync(project);
 
             projectRepository.Setup(m => m.GetProjectMembers(member.ProjectId))
-                .ReturnsAsync([member]);
+                .ReturnsAsync([creator, member]);
 
             notificationService.Setup(n => n.SendNotification(It.IsAny<Notification>()))
                 .ReturnsAsync(true);
@@ -88,8 +97,8 @@ namespace FlowForge.ServiceTests
             {
                 ProjectId = member.ProjectId,
                 AddedUserId = member.MemberId ?? Guid.Empty,
-                AddingUserId = Guid.NewGuid(),
-                MemberRole = member.MemberRole
+                AddingUserId = creatorId,
+                MemberRole = ProjectRole.Member
             });
 
             var result = await act();

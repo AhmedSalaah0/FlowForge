@@ -1,91 +1,117 @@
 ﻿using FlowForge.Core.Domain.RepositoryContract;
 using FlowForge.Core.DTO;
 using FlowForge.Core.ServiceContracts;
+using FlowForge.Core.Services;
 
 public class ReorderTaskService : IReorderTaskService
 {
     private readonly ITaskRepository _taskRepository;
-    private readonly decimal Step = 1024M;
-    private readonly decimal MinGap = 0.0000000001M;
+    private readonly ISectionRepository _sectionRepository;
+    private readonly IProjectService _projectService;
+    private const decimal Step = 1024m;
+    private const decimal MinGap = 0.10m;
 
-    public ReorderTaskService(ITaskRepository taskRepository)
+    public ReorderTaskService(
+        ITaskRepository taskRepository,
+        ISectionRepository sectionRepository,
+        IProjectService projectService)
     {
         _taskRepository = taskRepository;
+        _sectionRepository = sectionRepository;
+        _projectService = projectService;
     }
 
     public async Task<bool> ReorderTask(ReorderRequest reorderRequest, Guid userId)
     {
         if (reorderRequest == null) throw new ArgumentNullException(nameof(reorderRequest));
-        if (reorderRequest.ProjectId == Guid.Empty || reorderRequest.SectionId == Guid.Empty)
-            throw new ArgumentException("Invalid project or section id");
+        if (reorderRequest.ProjectId == Guid.Empty || reorderRequest.SectionId == Guid.Empty || reorderRequest.TaskId == Guid.Empty)
+            throw new ArgumentException("Invalid project, section, or task id.");
+
+        var project = await _projectService.GetProjectById(userId, reorderRequest.ProjectId);
+        ProjectAccessGuard.RequireManager(project, userId);
+
+        var targetSection = await _sectionRepository.GetProjectSectionById(reorderRequest.SectionId);
+        if (targetSection == null || targetSection.ProjectId != reorderRequest.ProjectId)
+            throw new ArgumentException("Target section does not belong to the specified project.");
 
         using var transaction = await _taskRepository.BeginTransactionAsync();
 
         var task = await _taskRepository.GetTaskById(reorderRequest.ProjectId, reorderRequest.TaskId)
                    ?? throw new KeyNotFoundException("Task not found");
 
-        var oldSectionId = task.SectionId;
-        bool sectionChanged = task.SectionId != reorderRequest.SectionId;
+        var prevId = reorderRequest.PrevTaskId.HasValue && reorderRequest.PrevTaskId.Value != Guid.Empty
+            ? reorderRequest.PrevTaskId.Value
+            : (Guid?)null;
+        var nextId = reorderRequest.NextTaskId.HasValue && reorderRequest.NextTaskId.Value != Guid.Empty
+            ? reorderRequest.NextTaskId.Value
+            : (Guid?)null;
 
-        if (sectionChanged)
+        if (prevId == reorderRequest.TaskId || nextId == reorderRequest.TaskId || (prevId.HasValue && prevId == nextId))
+            throw new ArgumentException("Invalid neighbor task references.");
+
+        var prev = prevId.HasValue
+            ? await _taskRepository.GetTaskById(reorderRequest.ProjectId, prevId.Value, false)
+            : null;
+        var next = nextId.HasValue
+            ? await _taskRepository.GetTaskById(reorderRequest.ProjectId, nextId.Value, false)
+            : null;
+
+        if (prevId.HasValue && (prev == null || prev.SectionId != reorderRequest.SectionId))
+            throw new ArgumentException("PrevTaskId does not belong to the target section.");
+        if (nextId.HasValue && (next == null || next.SectionId != reorderRequest.SectionId))
+            throw new ArgumentException("NextTaskId does not belong to the target section.");
+
+        var targetTasks = await _taskRepository.GetSectionTasksOrderedAsync(reorderRequest.ProjectId, reorderRequest.SectionId);
+        bool hasNullOrders = targetTasks.Any(t => t.TaskId != task.TaskId && !t.Order.HasValue);
+
+        bool needsRebalance =
+            hasNullOrders ||
+            (prev != null && !prev.Order.HasValue) ||
+            (next != null && !next.Order.HasValue) ||
+            (prev != null && next != null && (next.Order!.Value - prev.Order!.Value) < MinGap);
+
+        if (needsRebalance)
         {
-            task.SectionId = reorderRequest.SectionId;
+            await ReBalanceSectionTasks(reorderRequest.ProjectId, reorderRequest.SectionId);
+            prev = prevId.HasValue ? await _taskRepository.GetTaskById(reorderRequest.ProjectId, prevId.Value, false) : null;
+            next = nextId.HasValue ? await _taskRepository.GetTaskById(reorderRequest.ProjectId, nextId.Value, false) : null;
         }
 
-        var prev = reorderRequest.PrevTaskId == Guid.Empty ? null :
-                   await _taskRepository.GetTaskById(reorderRequest.ProjectId, reorderRequest.PrevTaskId, false);
-
-        var next = reorderRequest.NextTaskId == Guid.Empty ? null :
-                   await _taskRepository.GetTaskById(reorderRequest.ProjectId, reorderRequest.NextTaskId, false);
-
         decimal newOrder;
-
         if (prev != null && next != null)
         {
-            if ((next.Order ?? 0) - (prev.Order ?? 0) < MinGap)
-            {
-                await ReBalanceSectionTasks(reorderRequest.ProjectId, reorderRequest.SectionId);
-                prev = await _taskRepository.GetTaskById(reorderRequest.ProjectId, reorderRequest.PrevTaskId, false);
-                next = await _taskRepository.GetTaskById(reorderRequest.ProjectId, reorderRequest.NextTaskId, false);
-            }
-            newOrder = ((prev?.Order ?? 0) + (next?.Order ?? Step)) / 2m;
+            newOrder = Math.Round((prev.Order!.Value + next.Order!.Value) / 2m, 2, MidpointRounding.AwayFromZero);
         }
         else if (prev != null)
         {
-            newOrder = (prev.Order ?? 0) + Step;
+            newOrder = prev.Order!.Value + Step;
         }
         else if (next != null)
         {
-            newOrder = (next.Order ?? Step) - Step;
+            newOrder = next.Order!.Value - Step;
         }
         else
         {
-            // empty section
-            newOrder = Step;
+            var maxOrder = await _taskRepository.GetMaxTaskOrderInSectionAsync(reorderRequest.ProjectId, reorderRequest.SectionId);
+            newOrder = (maxOrder ?? 0m) + Step;
         }
 
+        task.SectionId = reorderRequest.SectionId;
         task.Order = newOrder;
         await _taskRepository.SaveChangesAsync();
 
-        if (sectionChanged)
-        {
-            await ReBalanceSectionTasks(reorderRequest.ProjectId, oldSectionId); 
-        }
-
         await transaction.CommitAsync();
-
         return true;
     }
 
     public async Task ReBalanceSectionTasks(Guid projectId, Guid? sectionId)
     {
-        var sections = await _taskRepository.GetTasks(Guid.Empty, projectId);
+        if (!sectionId.HasValue || sectionId.Value == Guid.Empty)
+        {
+            return;
+        }
 
-        var tasks = sectionId == null ? 
-            sections.SelectMany(s => s.Tasks).Where(t => t.SectionId == null).OrderBy(t => t.Order).ToList()
-            : sections.FirstOrDefault(s => s.SectionId == sectionId)?.Tasks.OrderBy(t => t.Order).ToList();
-
-
+        var tasks = await _taskRepository.GetSectionTasksOrderedAsync(projectId, sectionId.Value);
         decimal order = Step;
         foreach (var task in tasks)
         {

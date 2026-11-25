@@ -15,6 +15,10 @@ namespace FlowForge.Core.Services
         private readonly ISectionRepository _sectionRepository = sectionRepository;
         public async Task<SectionResponse> AddSection(Guid userId, SectionAddRequest sectionAddRequest)
         {
+            ArgumentNullException.ThrowIfNull(sectionAddRequest);
+            var project = await projectService.GetProjectById(userId, sectionAddRequest.ProjectId);
+            ProjectAccessGuard.RequireManager(project, userId);
+
             sectionAddRequest.CreatedById = userId;
             var section = sectionAddRequest.ToSection();
 
@@ -39,11 +43,7 @@ namespace FlowForge.Core.Services
                 throw new KeyNotFoundException("Section not found");
             }
             var project = await projectService.GetProjectById(userId, section.ProjectId);
-
-            if (section.CreatedById != userId && project.ProjectMembers.FirstOrDefault(u => u.MemberId == userId).MemberRole == Enums.ProjectRole.Member)
-            {
-                throw new UnauthorizedAccessException("You are not authorized to delete this section.");
-            }
+            ProjectAccessGuard.RequireManager(project, userId);
 
             var result = await _sectionRepository.DeleteSection(sectionId);
             if (!result)
@@ -59,12 +59,13 @@ namespace FlowForge.Core.Services
             var project = await projectService.GetProjectById(userId, sectionUpdateRequest.ProjectId) 
                 ?? throw new KeyNotFoundException("Project not found");
 
-            if (project.ProjectMembers.FirstOrDefault(u => u.MemberId == userId)?.MemberRole == Enums.ProjectRole.Member)
-            {
-                throw new UnauthorizedAccessException("You are not authorized to edit section names in this project.");
-            }
+            ProjectAccessGuard.RequireManager(project, userId);
 
             var section = await _sectionRepository.GetProjectSectionById(sectionUpdateRequest.SectionId) ?? throw new KeyNotFoundException($"{nameof(SectionService)}.{nameof(EditSectionName)}", new Exception("Invalid section Id"));
+            if (section.ProjectId != sectionUpdateRequest.ProjectId)
+            {
+                throw new ArgumentException("Section does not belong to the specified project.");
+            }
 
             section.SectionName = sectionUpdateRequest.SectionName ?? throw new ArgumentNullException(nameof(sectionUpdateRequest.SectionName), "Section name cannot be null or empty");
             

@@ -106,10 +106,14 @@
                         @s.SectionName
                     </h5>
 
-                    <a asp-controller="Sections" asp-action="DeleteSection" asp-route-sectionId="@s.SectionId" asp-route-projectId="@s.ProjectId"
-                       class="btn btn-sm btn-outline-danger border-0" title="Delete Section">
-                        <i class="fas fa-trash-alt"></i>
-                    </a>
+                    <form asp-controller="Sections" asp-action="DeleteSection" method="post" class="m-0">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="sectionId" value="@s.SectionId" />
+                        <input type="hidden" name="projectId" value="@s.ProjectId" />
+                        <button type="submit" class="btn btn-sm btn-outline-danger border-0" title="Delete Section">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                    </form>
                 </div>
 
                 <div class="task-list" id="section-@s.SectionId" data-section-id="@s.SectionId" data-project-id="@s.ProjectId">
@@ -160,11 +164,14 @@
                                         </a>
                                     </li>
                                     <li>
-                                        <a class="dropdown-item text-danger"
-                                           asp-controller="Tasks" asp-action="DeleteTask"
-                                           asp-route-projectId="@task.ProjectId" asp-route-taskId="@task.TaskId">
-                                            <i class="fas fa-trash-alt me-2"></i> Delete Task
-                                        </a>
+                                        <form asp-controller="Tasks" asp-action="DeleteTask" method="post" class="m-0">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="projectId" value="@task.ProjectId" />
+                                            <input type="hidden" name="taskId" value="@task.TaskId" />
+                                            <button type="submit" class="dropdown-item text-danger">
+                                                <i class="fas fa-trash-alt me-2"></i> Delete Task
+                                            </button>
+                                        </form>
                                     </li>
                                 </ul>
                             </div>

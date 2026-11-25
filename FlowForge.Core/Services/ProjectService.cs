@@ -64,9 +64,9 @@ namespace FlowForge.Core.Services
             {
                 throw new ArgumentException("projectId or userId is Empty");
             }
-            var projectMembers = await projectRepository.GetProjectMembers(projectId);
             var project = await projectRepository.GetProjectById(projectId) ?? throw new KeyNotFoundException("projectId or userId is invalid");
-            if (!projectMembers.Any(u => u.MemberId == userId) && project.ProjectVisibility == ProjectVisibility.Private)
+            var accepted = ProjectAccessGuard.GetAcceptedMember(project.ProjectMembers, userId);
+            if (accepted == null && project.ProjectVisibility == ProjectVisibility.Private)
             {
                 throw new UnauthorizedAccessException("You do not have access to this project");
             }
@@ -75,11 +75,10 @@ namespace FlowForge.Core.Services
         public async Task<ProjectResponse> UpdateProject(Guid? projectId, ProjectUpdateRequest projectUpdateRequest)
         {
             ArgumentNullException.ThrowIfNull(projectUpdateRequest);
-            var project = await projectRepository.GetProjectById(projectId);
-            if (project == null)
-            {
-                throw new ArgumentException(nameof(project));
-            }
+            var project = await projectRepository.GetProjectById(projectId)
+                ?? throw new KeyNotFoundException("Project not found.");
+
+            ProjectAccessGuard.RequireManager(project.ToProjectResponse(projectUpdateRequest.UserId), projectUpdateRequest.UserId);
 
             projectUpdateRequest.SelectedColor = ValidateHexColor(projectUpdateRequest.SelectedColor);
             var updated = await projectRepository.UpdateProject(project.ProjectId, projectUpdateRequest.ToProject())
@@ -136,9 +135,8 @@ namespace FlowForge.Core.Services
 
         public async Task<bool> AddProjectMember(ProjectMemberAddRequest projectMemberAddRequest)
         {
-            ProjectMember projectMember = projectMemberAddRequest.ToProjectMember();
-            projectMember.MembershipStatus = MembershipStatus.ACCEPTED;
-            return await projectRepository.AddProjectMember(projectMember);
+            ArgumentNullException.ThrowIfNull(projectMemberAddRequest);
+            return await projectMemberService.JoinPublicProject(projectMemberAddRequest.MemberId, projectMemberAddRequest.ProjectId);
         }
 
         public async Task<ProjectResponse> ChangeVisibility(ChangeVisibilityRequest changeVisibilityRequest)
@@ -149,14 +147,11 @@ namespace FlowForge.Core.Services
             }
             var project = await projectRepository.GetProjectById(changeVisibilityRequest.ProjectId) ?? throw new ArgumentException("Project not found", nameof(changeVisibilityRequest.ProjectId));
 
-            var member = project.ProjectMembers.FirstOrDefault(pm => pm.MemberId == changeVisibilityRequest.UserId);
+            var callerId = changeVisibilityRequest.UserId ?? Guid.Empty;
+            ProjectAccessGuard.RequireManager(project.ToProjectResponse(callerId), callerId);
 
-            if (project.CreatedById != changeVisibilityRequest.UserId && (member == null || member.MemberRole == ProjectRole.Member))
-            {
-                throw new UnauthorizedAccessException("Only creator or moderator can change visibility");
-            }
             var updated = await projectRepository.ChangeVisibility(project, newVisibility);
-            return updated.ToProjectResponse(changeVisibilityRequest.UserId ?? Guid.Empty);
+            return updated.ToProjectResponse(callerId);
         }
     }
 }

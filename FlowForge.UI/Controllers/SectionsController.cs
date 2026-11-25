@@ -40,7 +40,7 @@ namespace FlowForge.UI.Controllers
             return RedirectToAction("Tasks", "Tasks", new { projectId = sectionAddRequest.ProjectId});
         }
 
-        [HttpGet("DeleteSection")]
+        [HttpPost("DeleteSection")]
         public async Task<IActionResult> DeleteSection(Guid sectionId, Guid projectId)
         {
             if (sectionId == Guid.Empty || projectId == Guid.Empty)

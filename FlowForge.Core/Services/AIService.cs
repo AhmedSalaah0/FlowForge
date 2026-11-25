@@ -16,17 +16,22 @@ namespace FlowForge.Core.Services
         private readonly IConfiguration _configuration;
         private readonly ISectionService _sectionService;
         private readonly ITaskService _taskService;
+        private readonly IProjectService _projectService;
 
-        public AIService(HttpClient httpClient, IConfiguration configuration, ISectionService sectionService, ITaskService taskService)
+        public AIService(HttpClient httpClient, IConfiguration configuration, ISectionService sectionService, ITaskService taskService, IProjectService projectService)
         {
             _httpClient = httpClient;
             _configuration = configuration;
             _sectionService = sectionService;
             _taskService = taskService;
+            _projectService = projectService;
         }
 
         public async Task<AIResponse> ProcessPrompt(Guid projectId, Guid userId, string prompt)
         {
+            var project = await _projectService.GetProjectById(userId, projectId);
+            ProjectAccessGuard.RequireManager(project, userId);
+
             var apiKey = _configuration["OpenRouterApiKey"];
             if (string.IsNullOrEmpty(apiKey))
             {

@@ -60,9 +60,9 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
         return true;
     }
 
-    public async Task<bool> UpdateTaskStatus(Guid? taskId, ProjectTaskStatus status)
+    public async Task<bool> UpdateTaskStatus(Guid projectId, Guid taskId, ProjectTaskStatus status)
     {
-        var task = await _context.Tasks.FirstOrDefaultAsync(temp => temp.TaskId == taskId);
+        var task = await _context.Tasks.FirstOrDefaultAsync(temp => temp.ProjectId == projectId && temp.TaskId == taskId);
         if (task is null)
         {
             return false;
@@ -70,6 +70,24 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
         task.Status = status;
         await _context.SaveChangesAsync();
         return true;
+    }
+
+    public async Task<decimal?> GetMaxTaskOrderInSectionAsync(Guid projectId, Guid sectionId)
+    {
+        return await _context.Tasks
+            .Where(t => t.ProjectId == projectId && t.SectionId == sectionId)
+            .MaxAsync(t => t.Order);
+    }
+
+    public async Task<List<ProjectTask>> GetSectionTasksOrderedAsync(Guid projectId, Guid sectionId)
+    {
+        return await _context.Tasks
+            .Where(t => t.ProjectId == projectId && t.SectionId == sectionId)
+            .OrderBy(t => t.Order == null)
+            .ThenBy(t => t.Order)
+            .ThenBy(t => t.CreatedAt)
+            .ThenBy(t => t.TaskId)
+            .ToListAsync();
     }
 
     public async Task<ProjectTask?> UpdateTask(ProjectTask task)

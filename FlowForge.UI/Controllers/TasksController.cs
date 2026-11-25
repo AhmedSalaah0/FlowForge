@@ -12,7 +12,7 @@ namespace FlowForge.UI.Controllers
 {
     [Controller]
     [Route("[controller]")]
-    //[Authorize]
+    [Authorize]
     public class TasksController(IProjectService projectService, ITaskService taskService, IProjectMemberService projectMemberService, IReorderTaskService reorderTaskService, ILogger<TasksController> logger, UserManager<ApplicationUser> userManager) : Controller
     {
 
@@ -130,7 +130,7 @@ namespace FlowForge.UI.Controllers
             return RedirectToAction("Tasks", new { projectId = request.ProjectId });
         }
 
-        [HttpGet]
+        [HttpPost]
         [Route("UnScheduleTask")]
         public async Task<IActionResult> UnScheduleTask(Guid taskId, Guid projectId)
         {
@@ -152,7 +152,7 @@ namespace FlowForge.UI.Controllers
             return RedirectToAction("Tasks", new { projectId });
         }
 
-        [HttpGet]
+        [HttpPost]
         [Route("delete")]
         public async Task<IActionResult> DeleteTask(Guid projectId, Guid taskId)
         {
@@ -245,14 +245,17 @@ namespace FlowForge.UI.Controllers
         [Route("taskState")]
         public async Task<IActionResult> UpdateTaskStatus([FromBody] TaskUpdateStatus taskUpdateStatus)
         {
+            var user = await userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return Unauthorized("User not found");
+            }
             if (taskUpdateStatus is null)
             {
                 return BadRequest("Invalid request");
             }
-            
-            var task = await taskService.GetTaskById(taskUpdateStatus.ProjectId, taskUpdateStatus.TaskId);
 
-            bool updated = await taskService.UpdateTaskStatus(taskUpdateStatus);
+            bool updated = await taskService.UpdateTaskStatus(taskUpdateStatus, user.Id);
 
             if (!updated)
             {

@@ -21,6 +21,16 @@ namespace FlowForge.UI.Controllers
         [Route("[action]")]
         public async Task<IActionResult> JoinRequest(Guid projectId)
         {
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return Unauthorized("User not found");
+            }
+
+            var project = await _projectService.GetProjectById(user.Id, projectId);
+            var caller = FlowForge.Core.Services.ProjectAccessGuard.RequireManager(project, user.Id);
+            ViewBag.CallerRole = caller.MemberRole;
+
             return View(new ProjectJoinRequest { ProjectId = projectId });
         }
 
@@ -28,6 +38,21 @@ namespace FlowForge.UI.Controllers
         [Route("[action]")]
         public async Task<IActionResult> JoinRequest(ProjectJoinRequest JoinRequest)
         {
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return Unauthorized("User not found");
+            }
+
+            var project = await _projectService.GetProjectById(user.Id, JoinRequest.ProjectId);
+            if (project == null)
+            {
+                ModelState.AddModelError("projectId", "Project not found");
+                return View(JoinRequest);
+            }
+            var caller = FlowForge.Core.Services.ProjectAccessGuard.RequireManager(project, user.Id);
+            ViewBag.CallerRole = caller.MemberRole;
+
             if (!ModelState.IsValid)
             {
                 ViewBag.Errors = ModelState.Values.SelectMany(e => e.Errors)
@@ -40,19 +65,7 @@ namespace FlowForge.UI.Controllers
                 ModelState.AddModelError("UserEmail", "User not found");
                 return View(JoinRequest);
             }
-            var user = await _userManager.GetUserAsync(User);
-            if (user == null)
-            {
-                return Unauthorized("User not found");
-            }
 
-            var project = await _projectService.GetProjectById(user.Id, JoinRequest.ProjectId);
-
-            if (project == null)
-            {
-                ModelState.AddModelError("projectId", "Project not found");
-                return View(JoinRequest);
-            }
             JoinRequest.AddedUserId = userToAdd.Id;
             JoinRequest.AddedUser = userToAdd;
 

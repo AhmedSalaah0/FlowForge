@@ -13,5 +13,6 @@ namespace FlowForge.Core.ServiceContracts
         Task<bool> RemoveProjectMember(Guid projectId, Guid memberId, Guid userId);
         Task<bool> AcceptProjectMember(Guid projectId, Guid userId);
         Task<bool> RejectProjectMember(Guid projectId, Guid userId);
+        Task<bool> JoinPublicProject(Guid userId, Guid projectId);
     }
 }
