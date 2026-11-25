@@ -1,60 +1,42 @@
 ﻿@model Notification
+@{
+    var utcIso = DateTime.SpecifyKind(Model.CreatedAt, DateTimeKind.Utc).ToString("O");
+}
+<div class="notif-row @(!Model.IsRead ? "unread" : "")" style="border:1px solid var(--border-card); border-radius:8px; margin-bottom:8px; background:var(--bg-card);">
+    <span class="notif-icon-badge @(Model.NotificationType == NotificationType.JOIN_REQUEST ? "badge-invite" : Model.NotificationType == NotificationType.ALERT ? "badge-alert" : "badge-info")">
+        <i class="fas @(Model.NotificationType == NotificationType.JOIN_REQUEST ? "fa-user-plus" : Model.NotificationType == NotificationType.ALERT ? "fa-exclamation-circle" : "fa-bell")"></i>
+    </span>
 
-<div class="dropdown-item text-white border-bottom border-secondary notification-item
-            @(!Model.IsRead ? "unread fw-bold" : "")">
-
-    <div class="d-flex justify-content-between align-items-start">
-        <div class="flex-grow-1">
-            <div class="mb-1 fw-semibold text-info notification-message">
-                @Model.Message
-            </div>
-
-            <small class="text-light d-block mb-2 notification-time">
-                <span class="d-none d-md-inline">
-                    @Model.CreatedAt.ToLocalTime().ToString("g")
-                </span>
-                <span class="d-md-none">
-                    @Model.CreatedAt.ToLocalTime().ToString("M/d h:mm tt")
-                </span>
-            </small>
+    <div class="notif-body">
+        <div class="notif-top">
+            <span style="color:var(--text-primary); font-size:13px;">@Model.Message</span>
+            <form asp-controller="Notification"
+                  asp-action="DeleteNotification"
+                  asp-route-notificationId="@Model.NotificationId"
+                  method="post"
+                  class="m-0">
+                @Html.AntiForgeryToken()
+                <button type="submit" class="notif-dismiss" title="Delete" aria-label="Delete">×</button>
+            </form>
         </div>
 
-        <form asp-controller="Notification"
-              asp-action="DeleteNotification"
-              asp-route-notificationId="@Model.NotificationId"
-              method="post"
-              class="ms-2">
-            @Html.AntiForgeryToken()
-            <button type="submit" class="btn btn-sm text-secondary" title="Delete">
-                <i class="fa-solid fa-x"></i>
-            </button>
-        </form>
+        <div class="notif-actions-row">
+            <time class="notif-time" data-utc="@utcIso" datetime="@utcIso">@utcIso</time>
+            @if (Model.ProjectId.HasValue && Model.NotificationType != NotificationType.JOIN_REQUEST)
+            {
+                <a class="jump-link" asp-controller="Tasks" asp-action="Tasks" asp-route-projectId="@Model.ProjectId">Open project</a>
+            }
+            @if (Model.NotificationType == NotificationType.JOIN_REQUEST && Model.ProjectId.HasValue)
+            {
+                <form asp-controller="ProjectMembers" asp-action="AcceptInvite" asp-route-projectId="@Model.ProjectId" method="post" class="d-inline m-0">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="ff-btn-success ff-btn-sm">Accept</button>
+                </form>
+                <form asp-controller="ProjectMembers" asp-action="RejectInvite" asp-route-projectId="@Model.ProjectId" method="post" class="d-inline m-0">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="ff-btn-danger ff-btn-sm">Decline</button>
+                </form>
+            }
+        </div>
     </div>
-
-    @if (Model.NotificationType == NotificationType.JOIN_REQUEST)
-    {
-        <div class="notification-actions mt-2">
-            <form asp-controller="ProjectMembers"
-                  asp-action="AcceptInvite"
-                  asp-route-projectId="@Model.ProjectId"
-                  method="post"
-                  class="d-inline">
-                <button type="submit" class="btn btn-sm btn-outline-success action-btn">
-                    <i class="fas fa-check d-sm-none"></i>
-                    <span class="d-none d-sm-inline">Accept</span>
-                </button>
-            </form>
-
-            <form asp-controller="ProjectMembers"
-                  asp-action="RejectInvite"
-                  asp-route-projectId="@Model.ProjectId"
-                  method="post"
-                  class="d-inline">
-                <button type="submit" class="btn btn-sm btn-outline-danger action-btn">
-                    <i class="fas fa-times d-sm-none"></i>
-                    <span class="d-none d-sm-inline">Reject</span>
-                </button>
-            </form>
-        </div>
-    }
 </div>

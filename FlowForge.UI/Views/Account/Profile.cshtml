@@ -3,34 +3,25 @@
     ViewBag.Title = "Profile";
 }
 
-<div class="container mt-4">
-
-    <div class="border-bottom border-secondary pb-2 mb-4">
-        <h1 class="h4 text-light m-0">
-            <i class="fa-solid fa-user"></i> Profile
-        </h1>
-    </div>
-
-    <div class="card border border-secondary shadow-sm rounded-3">
-        <div class="card-body p-4">
-            <h3 class="mb-2">@Model.PersonName</h3>
-            <p class="text-secondary mb-0"><strong>Email:</strong> @Model.Email</p>
+<div class="ff-shell" style="max-width:680px;">
+    <div class="ff-page-head">
+        <div>
+            <h1 class="ff-page-title">Profile &amp; Security</h1>
+            <p class="ff-page-subtitle">Manage your account identity and credentials</p>
         </div>
     </div>
 
-    <div class="mt-4 d-flex flex-wrap gap-2">
-        <a asp-controller="Account" asp-action="ChangeEmail" class="btn btn-outline-info">
-            <i class="fa-solid fa-pen"></i> Change Email
-        </a>
+    <div class="ff-card" style="margin-bottom:16px;">
+        <div style="font-size:15px; font-weight:600; margin-bottom:4px;">@Model.PersonName</div>
+        <div style="font-size:12.5px; color:var(--text-secondary);">@Model.Email</div>
+    </div>
 
-        <a asp-controller="Account" asp-action="ChangePassword" class="btn btn-outline-warning">
-            <i class="fa-solid fa-lock"></i> Change Password
-        </a>
-
-        <form asp-controller="Account" asp-action="Logout" method="post" class="d-inline">
-            <button type="submit" class="btn btn-outline-danger">
-                <i class="fa-solid fa-right-from-bracket"></i> Logout
-            </button>
+    <div style="display:flex; flex-wrap:wrap; gap:8px;">
+        <a asp-controller="Account" asp-action="ChangeEmail" class="ff-btn-ghost">Change Email</a>
+        <a asp-controller="Account" asp-action="ChangePassword" class="ff-btn-ghost">Change Password</a>
+        <form asp-controller="Account" asp-action="Logout" method="post" class="m-0">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="ff-btn-danger">Sign out</button>
         </form>
     </div>
 </div>

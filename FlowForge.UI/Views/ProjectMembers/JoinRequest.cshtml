@@ -1,60 +1,55 @@
-﻿@using FlowForge.Core.DTO
-@model ProjectJoinRequest
+﻿@model ProjectJoinRequest
 @{
-    ViewData["Title"] = "Send Joining Invitation";
+    ViewData["Title"] = "Invite Member";
 }
 
-<div class="container mt-5">
-    <div class="card bg-dark text-white shadow-sm border-0 mx-auto" style="max-width: 500px;">
-        <div class="card-body">
-            <h2 class="card-title text-light mb-4">
-                <i class="fas fa-user-plus me-2"></i> Send Joining Invitation
-            </h2>
+<div class="ff-shell">
+    <div class="ff-form-card">
+        <h1 class="ff-page-title" style="margin-bottom:4px;">Invite Member</h1>
+        <p class="ff-page-subtitle" style="margin-bottom:18px;">Send an invitation to join this workspace</p>
 
-            <form asp-action="JoinRequest" asp-controller="ProjectMembers" method="post">
-                <input asp-for="ProjectId" type="hidden" />
+        <form asp-action="JoinRequest" asp-controller="ProjectMembers" method="post">
+            @Html.AntiForgeryToken()
+            <input asp-for="ProjectId" type="hidden" />
 
-                <div class="mb-3">
-                    <label asp-for="UserEmail" class="form-label text-light">User Email</label>
-                    <input asp-for="UserEmail" class="form-control bg-secondary text-white border-0" placeholder="Enter user email" />
-                    <span asp-validation-for="UserEmail" class="text-danger"></span>
-                </div>
-                <div class="mb-3">
-                    <label asp-for="MemberRole" class="form-label text-light">Role</label>
-                    <select asp-for="MemberRole" class="form-select bg-secondary text-white border-0">
-                        <option value="">Select Role</option>
-                        <option value="Member">Member</option>
-                        @if (ViewBag.CallerRole is FlowForge.Core.Enums.ProjectRole callerRole && callerRole == FlowForge.Core.Enums.ProjectRole.Creator)
-                        {
-                            <option value="Moderator">Moderator</option>
-                        }
-                    </select>
-                    <span asp-validation-for="MemberRole" class="text-danger"></span>
-                </div>
+            <div class="ff-field">
+                <label asp-for="UserEmail" class="ff-label">User Email</label>
+                <input asp-for="UserEmail" class="ff-input" placeholder="teammate@example.com" />
+                <span asp-validation-for="UserEmail" class="text-danger small"></span>
+            </div>
 
-                <div class="d-flex justify-content-between">
-                    <a asp-controller="Projects" asp-action="Index" class="btn btn-outline-light">
-                        <i class="fas fa-arrow-left me-1"></i> Back
-                    </a>
-                    <button type="submit" class="btn btn-primary">
-                        <i class="fas fa-user-plus me-1"></i> Add Member
-                    </button>
-                </div>
-                <div asp-validation-summary="ModelOnly" class="text-danger mt-2">
-                    @if (ViewBag.Errors != null)
+            <div class="ff-field">
+                <label asp-for="MemberRole" class="ff-label">Role</label>
+                <select asp-for="MemberRole" class="ff-select">
+                    <option value="">Select Role</option>
+                    <option value="Member">Member</option>
+                    @if (ViewBag.CallerRole is FlowForge.Core.Enums.ProjectRole callerRole && callerRole == FlowForge.Core.Enums.ProjectRole.Creator)
                     {
-                        <div class="alert alert-danger">
-                            <ul class="list-unstyled mb-0">
-                                @foreach (var error in ViewBag.Errors)
-                                {
-                                    <li><i class="fas fa-exclamation-circle me-2 text-danger"></i>@error</li>
-                                }
-                            </ul>
-                        </div>
+                        <option value="Moderator">Moderator</option>
                     }
-                </div>
-            </form>
-        </div>
+                </select>
+                <span asp-validation-for="MemberRole" class="text-danger small"></span>
+            </div>
+
+            <div asp-validation-summary="ModelOnly" class="text-danger small mb-2">
+                @if (ViewBag.Errors != null)
+                {
+                    <div class="ff-alert ff-alert-error">
+                        <ul class="mb-0 ps-3">
+                            @foreach (var error in ViewBag.Errors)
+                            {
+                                <li>@error</li>
+                            }
+                        </ul>
+                    </div>
+                }
+            </div>
+
+            <div style="display:flex; justify-content:space-between; gap:8px; margin-top:18px;">
+                <a asp-controller="Projects" asp-action="Index" class="ff-btn-ghost">Back</a>
+                <button type="submit" class="ff-btn-primary">Send Invitation</button>
+            </div>
+        </form>
     </div>
 </div>
 

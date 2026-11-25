@@ -1,221 +1,244 @@
 ﻿document.addEventListener('DOMContentLoaded', () => {
-    if ("Notification" in window) {
-        if (Notification.permission !== "granted" && Notification.permission !== "denied") {
-            Notification.requestPermission();
-        }
+  const { fetchJson, bindPopover, closeAllPopovers, escapeHtml, formatRelativeUtc, showToast } = window.FlowForgeHttp;
+
+  const triggerEl = document.getElementById('notifTrigger');
+  const popoverEl = document.getElementById('notifPopover');
+  const badgeEl = document.getElementById('unreadCount');
+  const listEl = document.getElementById('notifList');
+  const markAllBtn = document.getElementById('notifMarkAllBtn');
+  const clearAllBtn = document.getElementById('notifClearAllBtn');
+  const filterBtns = document.querySelectorAll('.notif-filter-pill');
+
+  let state = { unreadCount: 0, items: [], filter: 'all' };
+
+  function updateLocalTimeElements() {
+    document.querySelectorAll('time[data-utc]').forEach((el) => {
+      const formatted = formatRelativeUtc(el.dataset.utc);
+      if (formatted) {
+        el.textContent = formatted;
+        const parsed = window.FlowForgeHttp.parseUtc(el.dataset.utc);
+        if (parsed) el.title = parsed.toLocaleString();
+      }
+    });
+  }
+
+  function renderBadge() {
+    if (!badgeEl) return;
+    const count = state.unreadCount || 0;
+    badgeEl.textContent = count > 99 ? '99+' : String(count);
+    badgeEl.classList.toggle('is-hidden', count <= 0);
+  }
+
+  function iconForType(type) {
+    switch (type) {
+      case 'JOIN_REQUEST':
+        return `<span class="notif-icon-badge badge-invite" title="Invitation"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg></span>`;
+      case 'REMINDER':
+        return `<span class="notif-icon-badge badge-reminder" title="Reminder"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>`;
+      case 'ALERT':
+        return `<span class="notif-icon-badge badge-alert" title="Alert"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></span>`;
+      default:
+        return `<span class="notif-icon-badge badge-info" title="Info"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></span>`;
     }
-    const notificationMenu = document.getElementById('notificationMenu');
-    const dropdownTrigger = document.getElementById('notificationDropdown');
+  }
 
-    fetch('/Notification', {
-        method: 'GET',
-        headers: {
-            'X-Requested-With': 'XMLHttpRequest',
-            'Accept': 'text/html'
+  function renderList() {
+    if (!listEl) return;
+    const filtered = state.filter === 'unread'
+      ? state.items.filter((n) => !n.isRead)
+      : state.items;
+
+    if (!filtered.length) {
+      listEl.innerHTML = `<div style="padding:24px 12px; text-align:center; color:var(--text-muted); font-size:12px;">${state.filter === 'unread' ? 'No unread notifications' : 'No notifications yet'}</div>`;
+      return;
+    }
+
+    listEl.innerHTML = filtered.slice(0, 20).map((n) => {
+      const isInvite = n.notificationType === 'JOIN_REQUEST' && n.projectId;
+      const deepLink = n.projectId && !isInvite
+        ? `<a class="jump-link" href="/Tasks/Tasks?projectId=${encodeURIComponent(n.projectId)}">Open project</a>`
+        : '';
+      const inviteBtns = isInvite
+        ? `<button type="button" class="ff-btn-success ff-btn-sm notif-accept-btn" data-project-id="${escapeHtml(n.projectId)}" data-id="${escapeHtml(n.notificationId)}">Accept</button>
+           <button type="button" class="ff-btn-danger ff-btn-sm notif-reject-btn" data-project-id="${escapeHtml(n.projectId)}" data-id="${escapeHtml(n.notificationId)}">Decline</button>`
+        : '';
+
+      return `
+        <div class="notif-row ${n.isRead ? '' : 'unread'}" data-id="${escapeHtml(n.notificationId)}">
+          ${iconForType(n.notificationType)}
+          <div class="notif-body">
+            <div class="notif-top">
+              <span style="color:var(--text-primary);">${escapeHtml(n.message)}</span>
+              <button type="button" class="notif-dismiss" data-dismiss-id="${escapeHtml(n.notificationId)}" title="Dismiss" aria-label="Dismiss">×</button>
+            </div>
+            <div class="notif-actions-row">
+              <span class="notif-time">${escapeHtml(formatRelativeUtc(n.createdAt))}</span>
+              ${deepLink}
+              ${inviteBtns}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function loadNotifications() {
+    if (!triggerEl) return;
+    try {
+      const data = await fetchJson('/Notification/List');
+      state.items = Array.isArray(data.items) ? data.items : [];
+      state.unreadCount = typeof data.unreadCount === 'number'
+        ? data.unreadCount
+        : state.items.filter((n) => !n.isRead).length;
+      renderBadge();
+      renderList();
+    } catch (err) {
+      if (listEl) {
+        listEl.innerHTML = `<div style="padding:18px 12px; text-align:center; color:var(--text-muted); font-size:12px;">Failed to load notifications</div>`;
+      }
+    }
+  }
+
+  if (triggerEl && popoverEl) {
+    bindPopover({
+      triggerEl,
+      popoverEl,
+      alignRight: true,
+      onOpen: async () => {
+        await loadNotifications();
+        if (state.unreadCount > 0) {
+          try {
+            await fetchJson('/Notification/MarkAllAsRead', { method: 'POST' });
+            state.items.forEach((n) => { n.isRead = true; });
+            state.unreadCount = 0;
+            renderBadge();
+            renderList();
+          } catch {
+            // Non-blocking
+          }
         }
-    })
-        .then(response => {
-            console.log('Response status:', response.status);
-            if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
-            }
-            return response.text();
-        })
-        .then(html => {
-            if (notificationMenu)
-                notificationMenu.innerHTML = html;
-            const unreadInput = document.getElementById("hiddenUnreadCount");
+      }
+    });
+  }
 
-            if (unreadInput) {
-                const unread = parseInt(unreadInput.value || "0");
-                const badge = document.getElementById("unreadCount");
-                if (badge) {
-                    if (unread > 0) {
-                        badge.textContent = unread;
-                        badge.classList.remove("d-none");
-                    } else {
-                        badge.classList.add("d-none");
-                    }
-                }
-            }
-            if (dropdownTrigger) {
-                try { new bootstrap.Dropdown(dropdownTrigger); } catch (e) {
-                    console.log('Dropdown already initialized or error:', e);
-                }
+  filterBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      filterBtns.forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.filter = btn.dataset.nf || 'all';
+      renderList();
+    });
+  });
 
-                dropdownTrigger.addEventListener('show.bs.dropdown', () => {
-                    const tokenInput = document.querySelector('input[name="__RequestVerificationToken"]');
-                    const token = tokenInput ? tokenInput.value : null;
-                    console.log('Token for marking all as read:', token);
-                    fetch('/Notification/MarkAllAsRead', {
-                        method: 'POST',
-                        headers: {
-                            "RequestVerificationToken": token
-                        }
-                    })
-                        .then(res => {
-                            if (!res.ok) throw new Error("HTTP " + res.status);
-                            document.getElementById('unreadCount')?.classList.add('d-none');
+  if (markAllBtn) {
+    markAllBtn.addEventListener('click', async () => {
+      try {
+        await fetchJson('/Notification/MarkAllAsRead', { method: 'POST' });
+        state.items.forEach((n) => { n.isRead = true; });
+        state.unreadCount = 0;
+        renderBadge();
+        renderList();
+      } catch (err) {
+        showToast('Error', err.message, true);
+      }
+    });
+  }
 
-                        })
-                        .catch(err => console.error("Error marking notifications read", err));
-                });
-            }
-        })
-        .catch(error => {
-            console.error('Failed to load notifications:', error);
-            if (notificationMenu) {
-                notificationMenu.innerHTML = '<div class="text-center text-secondary py-2">Failed to load notifications</div>';
-            }
-        });
+  if (clearAllBtn) {
+    clearAllBtn.addEventListener('click', async () => {
+      try {
+        await fetchJson('/Notification/ClearAll', { method: 'POST' });
+        state.items = [];
+        state.unreadCount = 0;
+        renderBadge();
+        renderList();
+      } catch (err) {
+        showToast('Error', err.message, true);
+      }
+    });
+  }
 
+  if (listEl) {
+    listEl.addEventListener('click', async (e) => {
+      const dismissBtn = e.target.closest('[data-dismiss-id]');
+      if (dismissBtn) {
+        const id = dismissBtn.dataset.dismissId;
+        try {
+          await fetchJson(`/Notification/Dismiss/${encodeURIComponent(id)}`, { method: 'POST' });
+          const removed = state.items.find((n) => n.notificationId === id);
+          state.items = state.items.filter((n) => n.notificationId !== id);
+          if (removed && !removed.isRead && state.unreadCount > 0) state.unreadCount -= 1;
+          renderBadge();
+          renderList();
+        } catch (err) {
+          showToast('Error', err.message, true);
+        }
+        return;
+      }
+
+      const acceptBtn = e.target.closest('.notif-accept-btn');
+      if (acceptBtn) {
+        const projectId = acceptBtn.dataset.projectId;
+        try {
+          await fetchJson(`/ProjectMembers/AcceptInvite/${encodeURIComponent(projectId)}`, { method: 'POST' });
+          closeAllPopovers();
+          showToast('Joined Project', 'Invitation accepted.');
+          window.location.href = `/Tasks/Tasks?projectId=${encodeURIComponent(projectId)}`;
+        } catch (err) {
+          showToast('Error', err.message, true);
+        }
+        return;
+      }
+
+      const rejectBtn = e.target.closest('.notif-reject-btn');
+      if (rejectBtn) {
+        const projectId = rejectBtn.dataset.projectId;
+        try {
+          await fetchJson(`/ProjectMembers/RejectInvite/${encodeURIComponent(projectId)}`, { method: 'POST' });
+          await loadNotifications();
+          showToast('Invitation Declined', 'Invitation removed.');
+        } catch (err) {
+          showToast('Error', err.message, true);
+        }
+      }
+    });
+  }
+
+  updateLocalTimeElements();
+
+  if (triggerEl && typeof signalR !== 'undefined') {
     const connection = new signalR.HubConnectionBuilder()
-        .withUrl("/notification-hub", {
-            skipNegotiation: false,
-            transport: signalR.HttpTransportType.WebSockets
-        })
-        .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
-        .configureLogging(signalR.LogLevel.Information)
-        .build();
+      .withUrl('/notification-hub')
+      .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
+      .build();
 
-    connection.onreconnecting(error => {
-        console.log("SignalR reconnecting due to error:", error);
+    const startPromise = connection.start().catch((err) => {
+      console.error('SignalR connection error:', err);
     });
 
-    connection.onreconnected(connectionId => {
-        console.log("SignalR reconnected with ID:", connectionId);
+    window.FlowForgeSignalR = { connection, ready: startPromise };
+
+    connection.on('ReceiveNotification', (notification) => {
+      const normalizedType = typeof notification.notificationType === 'number'
+        ? (['JOIN_REQUEST', 'INFO', 'ALERT', 'REMINDER'][notification.notificationType] || 'INFO')
+        : String(notification.notificationType || 'INFO');
+
+      const item = {
+        notificationId: notification.notificationId,
+        message: notification.message || 'New notification',
+        notificationType: normalizedType,
+        projectId: notification.projectId || null,
+        isRead: false,
+        createdAt: notification.createdAt || new Date().toISOString()
+      };
+
+      state.items.unshift(item);
+      state.unreadCount += 1;
+      renderBadge();
+      renderList();
+      showToast(normalizedType === 'REMINDER' ? 'Task Reminder' : 'Notification', item.message);
     });
 
-    connection.onclose(error => {
-        console.log("SignalR connection closed", error);
-        setTimeout(() => startConnection(), 5000);
-    });
-
-    connection.on("ReceiveNotification", function (notification) {
-        console.log("New notification received:", notification);
-
-        const badge = document.getElementById("unreadCount");
-        if (badge) {
-            let current = parseInt(badge.textContent?.trim() || "0", 10);
-            if (isNaN(current)) current = 0;
-            let count = current + 1;
-
-            badge.textContent = count.toString();
-            badge.classList.remove("d-none");
-
-            const noNotif = document.getElementById("no-notification");
-            if (noNotif) {
-                noNotif.classList.add("d-none");
-            }
-
-        }
-
-        const menu = document.getElementById("notificationMenu");
-        if (menu) {
-            const item = document.createElement("div");
-            item.className = "dropdown-item text-white border-bottom border-secondary notification-item unread";
-
-            const messageDiv = document.createElement("div");
-            messageDiv.className = "mb-1 fw-semibold text-info notification-message";
-            messageDiv.textContent = notification.message || "New notification";
-
-            const timeDiv = document.createElement("small");
-            timeDiv.className = "text-light d-block mb-2 notification-time";
-
-            const notificationTime = notification.createdAt ? new Date(notification.createdAt) : new Date();
-
-            const desktopTime = document.createElement("span");
-            desktopTime.className = "d-none d-md-inline";
-            desktopTime.textContent = notificationTime.toLocaleString();
-
-            const mobileTime = document.createElement("span");
-            mobileTime.className = "d-md-none";
-            mobileTime.textContent = notificationTime.toLocaleString([], { month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hour12: true });
-
-            item.appendChild(messageDiv);
-            item.appendChild(timeDiv);
-            timeDiv.appendChild(desktopTime);
-            timeDiv.appendChild(mobileTime);
-
-            if (notification.notificationType === 0) {
-                const actionsDiv = document.createElement("div");
-                actionsDiv.className = "notification-actions";
-
-                const acceptForm = document.createElement("form");
-                acceptForm.method = "post";
-                acceptForm.action = `/ProjectMembers/AcceptInvite/${notification.projectId}`;
-                acceptForm.className = "d-inline";
-
-                const acceptBtn = document.createElement("button");
-                acceptBtn.type = "submit";
-                acceptBtn.className = "btn btn-sm btn-outline-success action-btn";
-                acceptBtn.innerHTML = `<i class="fas fa-check d-sm-none"></i>
-                                                   <span class="d-none d-sm-inline">Accept</span>`;
-
-                acceptForm.appendChild(acceptBtn);
-
-                const tokenInput1 = document.querySelector('input[name="__RequestVerificationToken"]')?.cloneNode(true);
-                if (tokenInput1) acceptForm.appendChild(tokenInput1);
-
-                const rejectForm = document.createElement("form");
-                rejectForm.method = "post";
-                rejectForm.action = `/ProjectMembers/RejectInvite/${notification.projectId}`;
-                rejectForm.className = "d-inline";
-
-                const rejectBtn = document.createElement("button");
-                rejectBtn.type = "submit";
-                rejectBtn.className = "btn btn-sm btn-outline-danger action-btn";
-                rejectBtn.innerHTML = `<i class="fas fa-times d-sm-none"></i>
-                                                   <span class="d-none d-sm-inline">Reject</span>`;
-
-                rejectForm.appendChild(rejectBtn);
-
-                const tokenInput2 = document.querySelector('input[name="__RequestVerificationToken"]')?.cloneNode(true);
-                if (tokenInput2) rejectForm.appendChild(tokenInput2);
-
-                actionsDiv.appendChild(acceptForm);
-                actionsDiv.appendChild(rejectForm);
-                item.appendChild(actionsDiv);
-            }
-
-            if (menu.firstChild) {
-                menu.insertBefore(item, menu.firstChild);
-            } else {
-                menu.appendChild(item);
-            }
-
-            if (Notification.permission === "granted") {
-                new Notification("FlowForge", {
-                    body: notification.message || "New notification",
-                    icon: "/icon.png"
-                });
-            }
-        }
-    });
-    function startConnection() {
-        if (connection.state === signalR.HubConnectionState.Connected ||
-            connection.state === signalR.HubConnectionState.Connecting) {
-            console.log("SignalR connection already established or in progress");
-            return;
-        }
-
-        connection.start()
-            .then(() => {
-                console.log("SignalR connected");
-                if (Notification.permission === "default") {
-                    Notification.requestPermission();
-                }
-            })
-            .catch(err => {
-                console.error("SignalR connection error:", err);
-                const retryDelay = Math.min(5000 * Math.pow(2, connection.retryCount || 0), 30000);
-                console.log(`Retrying connection in ${retryDelay / 1000} seconds`);
-                setTimeout(() => {
-                    connection.retryCount = (connection.retryCount || 0) + 1;
-                    startConnection();
-                }, retryDelay);
-            });
-    }
-
-    startConnection();
+    loadNotifications();
+  }
 });

@@ -94,10 +94,18 @@ namespace FlowForge.UI.Controllers
             try
             {
                 await _projectMemberService.AcceptProjectMember(projectId, user.Id);
+                if (FlowForge.UI.Middleware.ExceptionHandlingMiddleware.IsApiOrAjaxRequest(Request))
+                {
+                    return Ok(new { success = true, projectId });
+                }
                 return RedirectToAction("Index", "Projects");
             }
             catch (Exception ex)
             {
+                if (FlowForge.UI.Middleware.ExceptionHandlingMiddleware.IsApiOrAjaxRequest(Request))
+                {
+                    return BadRequest(new { error = ex.Message });
+                }
                 TempData["ErrorMessage"] = $"Error accepting invite: {ex.Message}";
                 return RedirectToAction("Index", "Projects");
             }
@@ -115,10 +123,18 @@ namespace FlowForge.UI.Controllers
             try
             {
                 await _projectMemberService.RejectProjectMember(projectId, user.Id);
+                if (FlowForge.UI.Middleware.ExceptionHandlingMiddleware.IsApiOrAjaxRequest(Request))
+                {
+                    return Ok(new { success = true, projectId });
+                }
                 return RedirectToAction("Index", "Projects");
             }
             catch (Exception ex)
             {
+                if (FlowForge.UI.Middleware.ExceptionHandlingMiddleware.IsApiOrAjaxRequest(Request))
+                {
+                    return BadRequest(new { error = ex.Message });
+                }
                 TempData["ErrorMessage"] = $"Error rejecting invite: {ex.Message}";
                 return RedirectToAction("Index", "Projects");
             }

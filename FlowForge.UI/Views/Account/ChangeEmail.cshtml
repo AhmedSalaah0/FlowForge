@@ -1,54 +1,40 @@
 ﻿@model ChangeEmailDTO
 @{
-	ViewBag.Title = "Change Email";
+    ViewBag.Title = "Change Email";
 }
 
-<div class="container mt-4">
-    @if (ViewBag.Message != null)
-    {
-        <div class="alert alert-info alert-dismissible fade-in" role="alert">
-            @ViewBag.Message
-            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-        </div>
-    }
+<div class="ff-shell">
+    <div class="ff-form-card">
+        <h1 class="ff-page-title" style="margin-bottom:4px;">Change Email</h1>
+        <p class="ff-page-subtitle" style="margin-bottom:18px;">Send a confirmation link to your new email</p>
 
-    @if (!ViewData.ModelState.IsValid)
-    {
-        foreach (var error in ViewData.ModelState.Values.SelectMany(v => v.Errors))
+        @if (ViewBag.Message != null)
         {
-            <div class="alert alert-danger">@error.ErrorMessage</div>
+            <div class="ff-alert ff-alert-info">@ViewBag.Message</div>
         }
-    }
+        @if (!ViewData.ModelState.IsValid)
+        {
+            foreach (var error in ViewData.ModelState.Values.SelectMany(v => v.Errors))
+            {
+                <div class="ff-alert ff-alert-error">@error.ErrorMessage</div>
+            }
+        }
 
-    <div class="border-bottom border-secondary pb-2 mb-4">
-        <h1 class="h4 text-light m-0">
-            <i class="fa-solid fa-lock"></i> Change Email
-        </h1>
-    </div>
-
-    <div class="card border border-secondary shadow-sm rounded-3">
-        <div class="card-body p-4">
-            <form asp-action="ChangeEmail" method="post">
-
-                <div class="mb-3">
-                    <label asp-for="CurrentEmail" class="form-label">Current Email</label>
-                    <input asp-for="CurrentEmail" class="form-control" type="text" readonly />
-                    <span asp-validation-for="CurrentEmail" class="text-danger"></span>
-                </div>
-
-                <div class="mb-3">
-                    <label asp-for="NewEmail" class="form-label">New Email</label>
-                    <input asp-for="NewEmail" class="form-control" type="text" />
-                    <span asp-validation-for="NewEmail" class="text-danger"></span>
-                </div>
-
-                <button type="submit" class="btn btn-outline-warning">
-                    <i class="fa-solid fa-key"></i> Change Email
-                </button>
-                <a asp-controller="Account" asp-action="Profile" class="btn btn-outline-secondary">
-                    Cancel
-                </a>
-            </form>
-        </div>
+        <form asp-action="ChangeEmail" method="post">
+            @Html.AntiForgeryToken()
+            <div class="ff-field">
+                <label asp-for="CurrentEmail" class="ff-label">Current Email</label>
+                <input asp-for="CurrentEmail" class="ff-input" type="text" readonly />
+            </div>
+            <div class="ff-field">
+                <label asp-for="NewEmail" class="ff-label">New Email</label>
+                <input asp-for="NewEmail" class="ff-input" type="email" />
+                <span asp-validation-for="NewEmail" class="text-danger small"></span>
+            </div>
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
+                <a asp-controller="Account" asp-action="Profile" class="ff-btn-ghost">Cancel</a>
+                <button type="submit" class="ff-btn-primary">Send Confirmation</button>
+            </div>
+        </form>
     </div>
 </div>

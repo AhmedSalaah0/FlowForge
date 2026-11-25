@@ -1,63 +1,53 @@
-@using FlowForge.Core.DTO
 @model RegisterDTO
 @{
     ViewBag.Title = "Register";
 }
-<div class="d-flex justify-content-center align-items-center mt-4 px-3">
-    <div class="card p-4 p-md-5" style="width: 100%; max-width: 400px;">
-        <div class="text-center mb-4">
-            <i class="fas fa-user-plus fa-3x text-primary mb-3"></i>
-            <h3 class="fw-bold">Create Account</h3>
+
+<div class="ff-auth-wrap">
+    <div class="ff-auth-card">
+        <div style="margin-bottom:20px;">
+            <h1 class="ff-page-title">Create Account</h1>
+            <p class="ff-page-subtitle">Start managing projects with your team</p>
         </div>
 
         <form asp-action="Register" asp-controller="Account" method="post">
-            <div class="mb-4">
-                <label asp-for="PersonName" class="form-label">
-                    <i class="fas fa-user me-2"></i>Full Name
-                </label>
-                <input asp-for="PersonName" class="form-control" placeholder="Enter your name" />
+            @Html.AntiForgeryToken()
+
+            <div class="ff-field">
+                <label asp-for="PersonName" class="ff-label">Full Name</label>
+                <input asp-for="PersonName" class="ff-input" placeholder="Your name" />
                 <span asp-validation-for="PersonName" class="text-danger small"></span>
             </div>
 
-            <div class="mb-4">
-                <label asp-for="Email" class="form-label">
-                    <i class="fas fa-envelope me-2"></i>Email address
-                </label>
-                <input asp-for="Email" class="form-control" placeholder="example@example.com" />
+            <div class="ff-field">
+                <label asp-for="Email" class="ff-label">Email</label>
+                <input asp-for="Email" class="ff-input" placeholder="you@example.com" />
                 <span asp-validation-for="Email" class="text-danger small"></span>
             </div>
 
-            <div class="mb-4">
-                <label asp-for="Password" class="form-label">
-                    <i class="fas fa-lock me-2"></i>Password
-                </label>
-                <input asp-for="Password" type="password" class="form-control" placeholder="Minimum 6 characters" />
+            <div class="ff-field">
+                <label asp-for="Password" class="ff-label">Password</label>
+                <input asp-for="Password" type="password" class="ff-input" placeholder="Minimum 6 characters" />
                 <span asp-validation-for="Password" class="text-danger small"></span>
             </div>
 
-            <div class="mb-4">
-                <label asp-for="ConfirmPassword" class="form-label">
-                    <i class="fas fa-check-circle me-2"></i>Confirm Password
-                </label>
-                <input asp-for="ConfirmPassword" type="password" class="form-control" placeholder="Confirm your password" />
+            <div class="ff-field">
+                <label asp-for="ConfirmPassword" class="ff-label">Confirm Password</label>
+                <input asp-for="ConfirmPassword" type="password" class="ff-input" placeholder="Re-enter password" />
                 <span asp-validation-for="ConfirmPassword" class="text-danger small"></span>
             </div>
 
-            <button type="submit" class="btn btn-primary w-100 py-2 mb-3">
-                <i class="fas fa-user-plus me-2"></i>Create Account
-            </button>
-
-            <div asp-validation-summary="ModelOnly" class="text-danger small mt-2"></div>
+            <div asp-validation-summary="ModelOnly" class="text-danger small mb-2"></div>
+            <button type="submit" class="ff-btn-primary" style="width:100%;">Create Account</button>
         </form>
 
-        <div class="mt-4 text-center">
-            <p class="mb-0 text-light">
-                Already have an account?
-                <a asp-action="Login" asp-controller="Account" class="fw-bold text-decoration-underline">Login here</a>
-            </p>
+        <div style="margin-top:16px; text-align:center; font-size:12px; color:var(--text-secondary);">
+            Already have an account?
+            <a asp-action="Login" asp-controller="Account" class="jump-link">Sign in</a>
         </div>
     </div>
 </div>
+
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
 }
