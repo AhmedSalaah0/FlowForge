@@ -61,6 +61,9 @@ public class ReorderTaskService : IReorderTaskService
         if (nextId.HasValue && (next == null || next.SectionId != reorderRequest.SectionId))
             throw new ArgumentException("NextTaskId does not belong to the target section.");
 
+        if (prev != null && next != null && prev.Order.HasValue && next.Order.HasValue && prev.Order.Value > next.Order.Value)
+            throw new ArgumentException("PrevTaskId must precede NextTaskId.");
+
         var targetTasks = await _taskRepository.GetSectionTasksOrderedAsync(reorderRequest.ProjectId, reorderRequest.SectionId);
         bool hasNullOrders = targetTasks.Any(t => t.TaskId != task.TaskId && !t.Order.HasValue);
 
@@ -76,6 +79,9 @@ public class ReorderTaskService : IReorderTaskService
             prev = prevId.HasValue ? await _taskRepository.GetTaskById(reorderRequest.ProjectId, prevId.Value, false) : null;
             next = nextId.HasValue ? await _taskRepository.GetTaskById(reorderRequest.ProjectId, nextId.Value, false) : null;
         }
+
+        if (prev != null && next != null && prev.Order!.Value > next.Order!.Value)
+            throw new ArgumentException("PrevTaskId must precede NextTaskId.");
 
         decimal newOrder;
         if (prev != null && next != null)

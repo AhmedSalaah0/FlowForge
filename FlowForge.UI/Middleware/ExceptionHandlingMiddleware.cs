@@ -6,10 +6,16 @@ namespace FlowForge.UI.Middleware
     {
         private readonly RequestDelegate _next;
         private readonly ILogger<ExceptionHandlingMiddleware> _logger;
-        public ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
+        private readonly IWebHostEnvironment _environment;
+
+        public ExceptionHandlingMiddleware(
+            RequestDelegate next,
+            ILogger<ExceptionHandlingMiddleware> logger,
+            IWebHostEnvironment environment)
         {
             _next = next;
             _logger = logger;
+            _environment = environment;
         }
 
         public static bool IsApiOrAjaxRequest(HttpRequest request)
@@ -17,7 +23,8 @@ namespace FlowForge.UI.Middleware
             var accept = request.Headers.Accept.ToString();
             var requestedWith = request.Headers["X-Requested-With"].ToString();
             return accept.Contains("application/json", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(requestedWith, "XMLHttpRequest", StringComparison.OrdinalIgnoreCase);
+                || string.Equals(requestedWith, "XMLHttpRequest", StringComparison.OrdinalIgnoreCase)
+                || request.ContentType?.Contains("application/json", StringComparison.OrdinalIgnoreCase) == true;
         }
 
         public async Task InvokeAsync(HttpContext context)
@@ -49,6 +56,10 @@ namespace FlowForge.UI.Middleware
             catch (Exception ex)
             {
                 _logger.LogError(ex, "An unexpected error occurred.");
+                if (_environment.IsDevelopment() && !IsApiOrAjaxRequest(context.Request))
+                {
+                    throw;
+                }
                 await HandleExceptionResponse(context, StatusCodes.Status500InternalServerError, "An unexpected error occurred.");
             }
         }

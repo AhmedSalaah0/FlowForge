@@ -42,12 +42,20 @@ namespace FlowForge.UI.Controllers
                 ViewBag.members = members;
                 return View(tasks);
             }
+            catch (UnauthorizedAccessException ex) when (ex.Message.Contains("Join_Allowed"))
+            {
+                return View("~/Views/Projects/JoinProject.cshtml", projectId);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Forbid();
+            }
+            catch (KeyNotFoundException)
+            {
+                return NotFound();
+            }
             catch (Exception ex)
             {
-                if (ex.Message.Contains("Join_Allowed"))
-                {
-                    return View("~/Views/Projects/JoinProject.cshtml", projectId);
-                }
                 logger.LogError(ex, "Error fetching tasks for project {ProjectId}", projectId);
                 return StatusCode(500, "Internal server error");
             }
@@ -83,6 +91,14 @@ namespace FlowForge.UI.Controllers
         [Route("ScheduleTask")]
         public async Task<IActionResult> ScheduleTask(Guid taskId, Guid projectId)
         {
+            var user = await userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return Unauthorized("User not found");
+            }
+            var project = await projectService.GetProjectById(user.Id, projectId);
+            FlowForge.Core.Services.ProjectAccessGuard.RequireManager(project, user.Id);
+
             var task = await taskService.GetTaskById(projectId, taskId);
             if (task == null)
             {
@@ -197,7 +213,8 @@ namespace FlowForge.UI.Controllers
                 return BadRequest(ModelState);
             }
 
-            if (project.ProjectMembers.FirstOrDefault(u => u.MemberId == user.Id)?.MemberRole == ProjectRole.Member)
+            var actor = FlowForge.Core.Services.ProjectAccessGuard.GetAcceptedMember(project.ProjectMembers, user.Id);
+            if (actor == null || (actor.MemberRole != ProjectRole.Creator && actor.MemberRole != ProjectRole.Moderator))
             {
                 TempData["ErrorMessage"] = "You do not have permission to edit this task.";
                 return RedirectToAction("Tasks", new { projectId });
@@ -269,13 +286,14 @@ namespace FlowForge.UI.Controllers
         [Route("[action]")]
         public async Task<IActionResult> MoveTask([FromBody] MoveTaskRequest request)
         {
-            var task = await taskService.GetTaskById(request.ProjectId, request.TaskId);
-            if (task == null) return NotFound();
-
             var user = await userManager.GetUserAsync(User);
             if (user == null)
             {
                 return Unauthorized("User not found");
+            }
+            if (request == null)
+            {
+                return BadRequest("Invalid request");
             }
 
             await taskService.MoveTask(user.Id, request);
@@ -296,15 +314,6 @@ namespace FlowForge.UI.Controllers
                 return BadRequest(ModelState);
             }
             assignRequest.UserId = user.Id;
-            var task = await taskService.GetTaskById(assignRequest.ProjectId, assignRequest.TaskId);
-            if (task == null)
-            {
-                return NotFound("Task not found");
-            }
-            if (assignRequest.MemberId.HasValue && assignRequest.MemberId != Guid.Empty)
-            {
-                await projectService.GetProjectMember(assignRequest.ProjectId, assignRequest.MemberId.Value);
-            }
             await taskService.AssignTask(assignRequest);
             return Ok("Task assigned successfully");
         }

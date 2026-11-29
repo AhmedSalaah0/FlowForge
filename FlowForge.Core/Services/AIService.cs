@@ -366,12 +366,17 @@ namespace FlowForge.Core.Services
 
                     if (taskData.TaskAction == AiAction.EDIT && taskId.HasValue)
                     {
+                        var parsedStatus = Enum.TryParse<ProjectTaskStatus>(taskData.Status, true, out var st) && Enum.IsDefined(st)
+                            ? st
+                            : ProjectTaskStatus.Pending;
                         await _taskService.UpdateTask(new TaskUpdateRequest
                         {
                             TaskId = taskId.Value,
+                            ProjectId = projectId,
+                            MemberId = userId,
                             Title = taskData.Title,
                             Description = taskData.Description,
-                            Status = Enum.Parse<ProjectTaskStatus>(taskData.Status, true),
+                            Status = parsedStatus,
                         });
                     }
 

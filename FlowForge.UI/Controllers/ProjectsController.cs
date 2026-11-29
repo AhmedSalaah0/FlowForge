@@ -99,7 +99,12 @@ namespace FlowForge.UI.Controllers
             {
                 ViewBag.Errors = ModelState.Values.SelectMany(e => e.Errors)
                     .Select(m => m.ErrorMessage);
-                return View();
+                return View("EditProject", new ProjectResponse
+                {
+                    ProjectId = effectiveProjectId,
+                    ProjectTitle = projectUpdateRequest.ProjectTitle,
+                    SelectedColor = projectUpdateRequest.SelectedColor
+                });
             }
             var user = await userManager.GetUserAsync(User);
             if (user == null)

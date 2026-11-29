@@ -276,12 +276,31 @@ namespace FlowForge.Core.Services
                     return true;
                 }
 
+                var wasPending = existing.MembershipStatus == MembershipStatus.PENDING;
                 if (existing.MembershipStatus == MembershipStatus.REJECTED)
                 {
                     existing.MemberRole = ProjectRole.Member;
                 }
                 existing.MembershipStatus = MembershipStatus.ACCEPTED;
                 await projectMemberRepository.UpdateProjectMember(existing);
+
+                if (wasPending)
+                {
+                    var pendingNotifications = (await notificationService.GetNotifications(userId))?
+                        .Where(t => t.ProjectId == projectId && t.ReceiverId == userId && t.NotificationType == NotificationType.JOIN_REQUEST)
+                        .ToList();
+
+                    if (pendingNotifications != null)
+                    {
+                        var projectTitle = project.ProjectTitle ?? "the project";
+                        foreach (var notification in pendingNotifications)
+                        {
+                            notification.NotificationType = NotificationType.INFO;
+                            notification.Message = $"You have joined the project {projectTitle}.";
+                            await notificationService.EditNotification(notification);
+                        }
+                    }
+                }
                 return true;
             }
 

@@ -142,9 +142,9 @@ if (app.Environment.IsDevelopment())
 {
     app.UseDeveloperExceptionPage();
 }
-else
+app.UseExceptionHandling();
+if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandling();
     app.UseStatusCodePagesWithReExecute("/Error", "?code={0}");
 }
 

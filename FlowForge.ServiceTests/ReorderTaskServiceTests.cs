@@ -156,4 +156,28 @@ public class ReorderTaskServiceTests
         task.SectionId.Should().Be(_sectionId);
         task.Order.Should().Be(3072m);
     }
+
+    [Fact]
+    public async Task ReorderTask_ReversedNeighbors_ShouldThrowArgumentException()
+    {
+        var task = new ProjectTask { TaskId = Guid.NewGuid(), ProjectId = _projectId, SectionId = _sectionId, Order = 4096m };
+        var prev = new ProjectTask { TaskId = Guid.NewGuid(), ProjectId = _projectId, SectionId = _sectionId, Order = 2048m };
+        var next = new ProjectTask { TaskId = Guid.NewGuid(), ProjectId = _projectId, SectionId = _sectionId, Order = 1024m };
+
+        _taskRepo.Setup(r => r.GetTaskById(_projectId, task.TaskId, true)).ReturnsAsync(task);
+        _taskRepo.Setup(r => r.GetTaskById(_projectId, prev.TaskId, false)).ReturnsAsync(prev);
+        _taskRepo.Setup(r => r.GetTaskById(_projectId, next.TaskId, false)).ReturnsAsync(next);
+
+        var act = async () => await _service.ReorderTask(new ReorderRequest
+        {
+            ProjectId = _projectId,
+            SectionId = _sectionId,
+            TaskId = task.TaskId,
+            PrevTaskId = prev.TaskId,
+            NextTaskId = next.TaskId
+        }, _moderatorId);
+
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*PrevTaskId must precede NextTaskId*");
+    }
 }

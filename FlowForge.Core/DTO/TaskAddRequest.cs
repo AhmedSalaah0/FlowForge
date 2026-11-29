@@ -14,13 +14,23 @@ namespace FlowForge.Core.DTO
 
         public ProjectTask ToTask()
         {
+            var status = ProjectTaskStatus.Pending;
+            if (!string.IsNullOrWhiteSpace(Status))
+            {
+                if (!Enum.TryParse<ProjectTaskStatus>(Status, true, out var parsed) || !Enum.IsDefined(parsed))
+                {
+                    throw new ArgumentException($"Invalid task status '{Status}'.", nameof(Status));
+                }
+                status = parsed;
+            }
+
             return new ProjectTask()
             {
                 Title = Title,
                 Description = Description,
                 ProjectId = ProjectId,
                 SectionId = SectionId,
-                Status = Enum.Parse<ProjectTaskStatus>(Status),
+                Status = status,
                 Order = Order
             };
         }

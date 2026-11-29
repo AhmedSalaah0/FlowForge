@@ -15,7 +15,11 @@ namespace FlowForge.UI.Controllers
 {
     [Controller]
     [Route("[controller]/[action]")]
-    public class AccountController(UserManager<ApplicationUser> _userManager, SignInManager<ApplicationUser> _signInManager, IEmailSender sender) : Controller
+    public class AccountController(
+        UserManager<ApplicationUser> _userManager,
+        SignInManager<ApplicationUser> _signInManager,
+        IEmailSender sender,
+        ILogger<AccountController> logger) : Controller
     {
 
         [HttpGet]
@@ -128,10 +132,17 @@ namespace FlowForge.UI.Controllers
         [Authorize("NotAuthenticated")]
         public async Task<IActionResult> ForgotPassword(string email)
         {
+            if (string.IsNullOrWhiteSpace(email))
+            {
+                ModelState.AddModelError("Email", "Email address is required.");
+                return View();
+            }
+
+            const string confirmationMessage = "If an account with that email exists, a reset password link has been sent to your email (Check spam box).";
             var user = await _userManager.FindByEmailAsync(email);
             if (user == null)
             {
-                ModelState.AddModelError("Forgot Password", "you are not register yet");
+                ViewBag.Message = confirmationMessage;
                 return View();
             }
             var token = await _userManager.GeneratePasswordResetTokenAsync(user);
@@ -145,10 +156,11 @@ namespace FlowForge.UI.Controllers
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError("Email Sending Failed", ex.Message);
+                logger.LogError(ex, "Failed to send password reset email.");
+                ModelState.AddModelError("Email Sending Failed", "Unable to send password reset email right now. Please try again later.");
                 return View();
             }
-            ViewBag.Message = "Reset password link has been sent to your email(Check spam box).";
+            ViewBag.Message = confirmationMessage;
             return View();
         }
 
@@ -314,7 +326,8 @@ namespace FlowForge.UI.Controllers
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError("Email Sending Failed", ex.Message);
+                logger.LogError(ex, "Failed to send email change confirmation for user {UserId}.", user.Id);
+                ModelState.AddModelError("Email Sending Failed", "Unable to send confirmation email right now. Please try again later.");
                 return View(changeEmailDTO);
             }
             ViewBag.Message = "A confirmation link has been sent to your new email address. Please check your email to confirm the change (Check spam box).";
@@ -324,12 +337,12 @@ namespace FlowForge.UI.Controllers
         [HttpGet]
         public async Task<IActionResult> ConfirmEmailChange(string userId, string email, string token)
         {
-            if (userId == null || email == null || token == null)
+            if (userId == null || email == null || token == null || !Guid.TryParse(userId, out var parsedUserId))
             {
                 return BadRequest("Invalid user or token is expired");
             }
             var currentUser = await _userManager.GetUserAsync(User);
-            if (currentUser == null || currentUser.Id.ToString() != userId)
+            if (currentUser == null || currentUser.Id != parsedUserId)
             {
                 return Forbid();
             }
@@ -351,26 +364,28 @@ namespace FlowForge.UI.Controllers
             }
 
             var result = await _userManager.ChangeEmailAsync(user, email, decodedToken);
-            var setUserName = await _userManager.SetUserNameAsync(user, email);
-
-            if (result.Succeeded && setUserName.Succeeded)
+            if (!result.Succeeded)
             {
-                await _signInManager.RefreshSignInAsync(user);
-                ViewBag.Message = "Your email has been changed.";
-                return View();
-            }
-            else
-            {
-                foreach (var error in setUserName.Errors)
-                {
-                    ModelState.AddModelError("", error.Description);
-                }
                 foreach (var error in result.Errors)
                 {
                     ModelState.AddModelError("", error.Description);
                 }
                 return View();
             }
+
+            var setUserName = await _userManager.SetUserNameAsync(user, email);
+            if (!setUserName.Succeeded)
+            {
+                foreach (var error in setUserName.Errors)
+                {
+                    ModelState.AddModelError("", error.Description);
+                }
+                return View();
+            }
+
+            await _signInManager.RefreshSignInAsync(user);
+            ViewBag.Message = "Your email has been changed.";
+            return View();
         }
     }
 }
