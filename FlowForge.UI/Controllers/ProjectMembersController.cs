@@ -100,11 +100,29 @@ namespace FlowForge.UI.Controllers
                 }
                 return RedirectToAction("Index", "Projects");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
                 if (FlowForge.UI.Middleware.ExceptionHandlingMiddleware.IsApiOrAjaxRequest(Request))
                 {
                     return BadRequest(new { error = ex.Message });
+                }
+                TempData["ErrorMessage"] = $"Error accepting invite: {ex.Message}";
+                return RedirectToAction("Index", "Projects");
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                if (FlowForge.UI.Middleware.ExceptionHandlingMiddleware.IsApiOrAjaxRequest(Request))
+                {
+                    return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+                }
+                TempData["ErrorMessage"] = $"Error accepting invite: {ex.Message}";
+                return RedirectToAction("Index", "Projects");
+            }
+            catch (KeyNotFoundException ex)
+            {
+                if (FlowForge.UI.Middleware.ExceptionHandlingMiddleware.IsApiOrAjaxRequest(Request))
+                {
+                    return NotFound(new { error = ex.Message });
                 }
                 TempData["ErrorMessage"] = $"Error accepting invite: {ex.Message}";
                 return RedirectToAction("Index", "Projects");
@@ -129,11 +147,29 @@ namespace FlowForge.UI.Controllers
                 }
                 return RedirectToAction("Index", "Projects");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
                 if (FlowForge.UI.Middleware.ExceptionHandlingMiddleware.IsApiOrAjaxRequest(Request))
                 {
                     return BadRequest(new { error = ex.Message });
+                }
+                TempData["ErrorMessage"] = $"Error rejecting invite: {ex.Message}";
+                return RedirectToAction("Index", "Projects");
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                if (FlowForge.UI.Middleware.ExceptionHandlingMiddleware.IsApiOrAjaxRequest(Request))
+                {
+                    return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+                }
+                TempData["ErrorMessage"] = $"Error rejecting invite: {ex.Message}";
+                return RedirectToAction("Index", "Projects");
+            }
+            catch (KeyNotFoundException ex)
+            {
+                if (FlowForge.UI.Middleware.ExceptionHandlingMiddleware.IsApiOrAjaxRequest(Request))
+                {
+                    return NotFound(new { error = ex.Message });
                 }
                 TempData["ErrorMessage"] = $"Error rejecting invite: {ex.Message}";
                 return RedirectToAction("Index", "Projects");

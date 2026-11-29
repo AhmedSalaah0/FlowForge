@@ -240,7 +240,9 @@ namespace FlowForge.UI.Controllers
                 return Unauthorized(new { error = "User not found" });
             }
 
-            var name = string.IsNullOrWhiteSpace(user.PersonName) ? (user.Email ?? "User") : user.PersonName.Trim();
+            var name = !string.IsNullOrWhiteSpace(user.PersonName)
+                ? user.PersonName.Trim()
+                : (!string.IsNullOrWhiteSpace(user.Email) ? user.Email.Trim() : "User");
             var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             var initials = parts.Length >= 2
                 ? $"{char.ToUpperInvariant(parts[0][0])}{char.ToUpperInvariant(parts[1][0])}"

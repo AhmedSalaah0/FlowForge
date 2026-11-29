@@ -106,17 +106,6 @@
       alignRight: true,
       onOpen: async () => {
         await loadNotifications();
-        if (state.unreadCount > 0) {
-          try {
-            await fetchJson('/Notification/MarkAllAsRead', { method: 'POST' });
-            state.items.forEach((n) => { n.isRead = true; });
-            state.unreadCount = 0;
-            renderBadge();
-            renderList();
-          } catch {
-            // Non-blocking
-          }
-        }
       }
     });
   }
@@ -200,45 +189,71 @@
         } catch (err) {
           showToast('Error', err.message, true);
         }
+        return;
+      }
+
+      const row = e.target.closest('.notif-row');
+      if (row && !e.target.closest('button')) {
+        const id = row.dataset.id;
+        const item = state.items.find((n) => String(n.notificationId) === String(id));
+        if (item && !item.isRead && !item._markingRead) {
+          item._markingRead = true;
+          try {
+            await fetchJson(`/Notification/MarkRead/${encodeURIComponent(item.notificationId)}`, {
+              method: 'POST',
+              keepalive: true
+            });
+            item.isRead = true;
+            if (state.unreadCount > 0) state.unreadCount -= 1;
+            renderBadge();
+            renderList();
+          } catch (err) {
+            showToast('Error', err.message, true);
+          } finally {
+            item._markingRead = false;
+          }
+        }
       }
     });
   }
 
   updateLocalTimeElements();
 
-  if (triggerEl && typeof signalR !== 'undefined') {
-    const connection = new signalR.HubConnectionBuilder()
-      .withUrl('/notification-hub')
-      .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
-      .build();
-
-    const startPromise = connection.start().catch((err) => {
-      console.error('SignalR connection error:', err);
-    });
-
-    window.FlowForgeSignalR = { connection, ready: startPromise };
-
-    connection.on('ReceiveNotification', (notification) => {
-      const normalizedType = typeof notification.notificationType === 'number'
-        ? (['JOIN_REQUEST', 'INFO', 'ALERT', 'REMINDER'][notification.notificationType] || 'INFO')
-        : String(notification.notificationType || 'INFO');
-
-      const item = {
-        notificationId: notification.notificationId,
-        message: notification.message || 'New notification',
-        notificationType: normalizedType,
-        projectId: notification.projectId || null,
-        isRead: false,
-        createdAt: notification.createdAt || new Date().toISOString()
-      };
-
-      state.items.unshift(item);
-      state.unreadCount += 1;
-      renderBadge();
-      renderList();
-      showToast(normalizedType === 'REMINDER' ? 'Task Reminder' : 'Notification', item.message);
-    });
-
+  if (triggerEl) {
     loadNotifications();
+
+    if (typeof signalR !== 'undefined') {
+      const connection = new signalR.HubConnectionBuilder()
+        .withUrl('/notification-hub')
+        .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
+        .build();
+
+      connection.on('ReceiveNotification', (notification) => {
+        const normalizedType = typeof notification.notificationType === 'number'
+          ? (['JOIN_REQUEST', 'INFO', 'ALERT', 'REMINDER'][notification.notificationType] || 'INFO')
+          : String(notification.notificationType || 'INFO');
+
+        const item = {
+          notificationId: notification.notificationId,
+          message: notification.message || 'New notification',
+          notificationType: normalizedType,
+          projectId: notification.projectId || null,
+          isRead: false,
+          createdAt: notification.createdAt || new Date().toISOString()
+        };
+
+        state.items.unshift(item);
+        state.unreadCount += 1;
+        renderBadge();
+        renderList();
+        showToast(normalizedType === 'REMINDER' ? 'Task Reminder' : 'Notification', item.message);
+      });
+
+      const startPromise = connection.start().catch((err) => {
+        console.error('SignalR connection error:', err);
+      });
+
+      window.FlowForgeSignalR = { connection, ready: startPromise };
+    }
   }
 });

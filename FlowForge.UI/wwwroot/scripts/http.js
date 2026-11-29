@@ -69,23 +69,25 @@
     popoverEl.style.top = `${Math.round(top)}px`;
   }
 
-  const activePopovers = new Set();
+  const activePopovers = new Map();
 
   function closeAllPopovers(exceptEl = null) {
-    activePopovers.forEach((entry) => {
-      if (entry.popoverEl !== exceptEl) {
-        entry.popoverEl.classList.remove('open');
+    activePopovers.forEach((entry, popoverEl) => {
+      if (popoverEl !== exceptEl) {
+        popoverEl.classList.remove('open');
       }
     });
   }
 
   function bindPopover({ triggerEl, popoverEl, alignRight = true, onOpen = null }) {
-    if (!triggerEl || !popoverEl) return null;
+    if (!triggerEl || !popoverEl) return () => {};
 
-    const entry = { triggerEl, popoverEl, alignRight };
-    activePopovers.add(entry);
+    const prev = activePopovers.get(popoverEl);
+    if (prev && typeof prev.unbind === 'function') {
+      prev.unbind();
+    }
 
-    triggerEl.addEventListener('click', (e) => {
+    const onTriggerClick = (e) => {
       e.preventDefault();
       e.stopPropagation();
       const willOpen = !popoverEl.classList.contains('open');
@@ -97,16 +99,29 @@
       } else {
         popoverEl.classList.remove('open');
       }
-    });
+    };
 
-    return entry;
+    triggerEl.addEventListener('click', onTriggerClick);
+
+    const entry = { triggerEl, popoverEl, alignRight, unbind: null };
+    const unbind = () => {
+      triggerEl.removeEventListener('click', onTriggerClick);
+      if (activePopovers.get(popoverEl) === entry) {
+        activePopovers.delete(popoverEl);
+      }
+    };
+    entry.unbind = unbind;
+
+    activePopovers.set(popoverEl, entry);
+
+    return unbind;
   }
 
   document.addEventListener('pointerdown', (e) => {
     const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
     activePopovers.forEach(({ triggerEl, popoverEl }) => {
       if (!popoverEl.classList.contains('open')) return;
-      const inside = path.includes(popoverEl) || path.includes(triggerEl);
+      const inside = path.includes(popoverEl) || (triggerEl.isConnected && path.includes(triggerEl));
       if (!inside) {
         popoverEl.classList.remove('open');
       }
@@ -120,6 +135,10 @@
   window.addEventListener('resize', () => {
     activePopovers.forEach(({ triggerEl, popoverEl, alignRight }) => {
       if (popoverEl.classList.contains('open')) {
+        if (!triggerEl.isConnected) {
+          popoverEl.classList.remove('open');
+          return;
+        }
         positionPopover(triggerEl, popoverEl, alignRight);
       }
     });
