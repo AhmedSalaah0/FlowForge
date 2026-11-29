@@ -190,16 +190,40 @@ namespace FlowForge.UI.Controllers
 
         [HttpPost]
         [Route("change-visibility")]
-        public async Task<IActionResult> ChangeVisibility([FromBody] ChangeVisibilityRequest? jsonRequest, ChangeVisibilityRequest? formRequest)
+        public async Task<IActionResult> ChangeVisibility()
         {
-            var request = jsonRequest ?? formRequest;
             var user = await userManager.GetUserAsync(User);
             if (user == null)
             {
                 return Unauthorized(new { error = "User not found" });
             }
 
-            if (request == null || !ModelState.IsValid)
+            ChangeVisibilityRequest? request = null;
+            if (Request.HasJsonContentType())
+            {
+                try
+                {
+                    request = await Request.ReadFromJsonAsync<ChangeVisibilityRequest>();
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                    request = null;
+                }
+            }
+            else if (Request.HasFormContentType)
+            {
+                var form = await Request.ReadFormAsync();
+                if (Guid.TryParse(form["ProjectId"], out var projectId))
+                {
+                    request = new ChangeVisibilityRequest
+                    {
+                        ProjectId = projectId,
+                        ProjectVisibility = form["ProjectVisibility"].ToString()
+                    };
+                }
+            }
+
+            if (request == null || request.ProjectId == Guid.Empty || string.IsNullOrWhiteSpace(request.ProjectVisibility))
             {
                 if (FlowForge.UI.Middleware.ExceptionHandlingMiddleware.IsApiOrAjaxRequest(Request))
                 {

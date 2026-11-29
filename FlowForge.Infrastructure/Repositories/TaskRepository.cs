@@ -35,7 +35,6 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
                     {
                         MemberId = pm.MemberId ?? Guid.Empty,
                         PersonName = pm.Member != null ? (pm.Member.PersonName ?? pm.Member.Email ?? "Member") : "Member",
-                        Email = pm.Member != null ? (pm.Member.Email ?? string.Empty) : string.Empty,
                         Role = pm.MemberRole.ToString()
                     })
                     .ToList()

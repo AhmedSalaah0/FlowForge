@@ -18,7 +18,6 @@ public class BoardMemberDto
 {
     public Guid MemberId { get; set; }
     public string PersonName { get; set; } = string.Empty;
-    public string Email { get; set; } = string.Empty;
     public string Role { get; set; } = "Member";
 }
 

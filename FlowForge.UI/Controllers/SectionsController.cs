@@ -50,8 +50,11 @@ public class SectionsController(
             return BadRequest(new { error = "Invalid section or project ID" });
         }
 
-        await sectionService.DeleteSection(user.Id, request.SectionId);
-        await notificationService.NotifyBoardChanged(request.ProjectId);
+        var deleted = await sectionService.DeleteSection(user.Id, request.ProjectId, request.SectionId);
+        if (deleted)
+        {
+            await notificationService.NotifyBoardChanged(request.ProjectId);
+        }
         return Ok(new { success = true });
     }
 

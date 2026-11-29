@@ -24,6 +24,11 @@ public class TasksController(
     [HttpGet("Tasks")]
     public async Task<IActionResult> Tasks(Guid projectId)
     {
+        if (projectId == Guid.Empty)
+        {
+            return BadRequest();
+        }
+
         var user = await userManager.GetUserAsync(User);
         if (user == null)
         {
@@ -75,7 +80,7 @@ public class TasksController(
         {
             return Unauthorized(new { error = "User not found" });
         }
-        if (taskAddRequest == null || !ModelState.IsValid)
+        if (taskAddRequest == null || !ModelState.IsValid || string.IsNullOrWhiteSpace(taskAddRequest.Title))
         {
             return BadRequest(new { error = "Invalid task request" });
         }
@@ -109,7 +114,7 @@ public class TasksController(
         {
             return Unauthorized(new { error = "User not found" });
         }
-        if (taskUpdateRequest == null || !ModelState.IsValid)
+        if (taskUpdateRequest == null || !ModelState.IsValid || string.IsNullOrWhiteSpace(taskUpdateRequest.Title))
         {
             return BadRequest(new { error = "Invalid update request" });
         }
@@ -165,6 +170,10 @@ public class TasksController(
         if (request == null || request.TaskId == Guid.Empty || request.ProjectId == Guid.Empty)
         {
             return BadRequest(new { error = "Invalid schedule request" });
+        }
+        if (request.ScheduleDateTime == default)
+        {
+            return BadRequest(new { error = "Invalid schedule date/time." });
         }
 
         var updated = await taskService.ScheduleTaskJsonAsync(user.Id, request);

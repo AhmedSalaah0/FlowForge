@@ -23,6 +23,8 @@
   };
 
   let sortableInstance = null;
+  let droppedOnSidebar = false;
+  let pendingRefresh = false;
   let refreshTimer = null;
 
   function statusRingSvg(status) {
@@ -125,9 +127,50 @@
     return d;
   }
 
-  async function refreshBoard() {
+  function hasActiveUserEdit() {
+    const active = document.activeElement;
+    if (active && rootEl.contains(active)) {
+      const tag = active.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active.isContentEditable) {
+        return true;
+      }
+    }
+    if (document.querySelector('[data-inline-rename="true"]')) {
+      return true;
+    }
+    if (ui.addingSection) {
+      const newSecInput = document.getElementById('newSectionNameInput');
+      if (newSecInput && newSecInput.value.trim().length > 0) {
+        return true;
+      }
+    }
+    if (ui.selectedTaskId) {
+      const task = (store.tasks || []).find((t) => t.taskId === ui.selectedTaskId);
+      if (task) {
+        const titleInput = document.getElementById('detailTitleInput');
+        if (titleInput && titleInput.value !== (task.title || '')) return true;
+        const descInput = document.getElementById('detailDescInput');
+        if (descInput && descInput.value !== (task.description || '')) return true;
+        const schedInput = document.getElementById('detailSchedInput');
+        if (schedInput && schedInput.value !== toLocalInputValue(task.scheduleDateTime)) return true;
+      }
+    }
+    return false;
+  }
+
+  async function refreshBoard(options = {}) {
+    const isBackground = !!options.background;
+    if (isBackground && hasActiveUserEdit()) {
+      pendingRefresh = true;
+      return;
+    }
+    pendingRefresh = false;
     try {
       const fresh = await fetchJson(`/Tasks/Board?projectId=${encodeURIComponent(store.projectId)}`);
+      if (isBackground && hasActiveUserEdit()) {
+        pendingRefresh = true;
+        return;
+      }
       store = fresh;
       if (ui.selectedTaskId && !store.tasks.some((t) => t.taskId === ui.selectedTaskId)) {
         ui.selectedTaskId = null;
@@ -142,7 +185,16 @@
 
   function scheduleDebouncedRefresh() {
     clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(refreshBoard, 250);
+    refreshTimer = setTimeout(() => refreshBoard({ background: true }), 250);
+  }
+
+  function flushPendingRefresh() {
+    if (!pendingRefresh) return;
+    setTimeout(() => {
+      if (pendingRefresh && !hasActiveUserEdit()) {
+        scheduleDebouncedRefresh();
+      }
+    }, 0);
   }
 
   function renderTaskRow(task, draggable) {
@@ -160,7 +212,7 @@
           <button type="button"
                   class="ff-status-btn ${editableStatus ? '' : 'locked'}"
                   data-status-toggle="${escapeHtml(task.taskId)}"
-                  title="${editableStatus ? `Status: ${task.status.replace('_', ' ')}` : 'Assigned to someone else'}">
+                  title="${editableStatus ? `Status: ${escapeHtml(String(task.status || '').replace('_', ' '))}` : 'Assigned to someone else'}">
             ${statusRingSvg(task.status)}
           </button>
           <span class="ff-task-title">${escapeHtml(task.title)}</span>
@@ -180,6 +232,7 @@
 
     const mgr = store.canManage;
     const statusAllowed = canChangeStatus(task);
+    const schedInfo = scheduleBadgeInfo(task);
     const sectionOptions = (store.sections || []).map((s) =>
       `<option value="${escapeHtml(s.sectionId)}" ${s.sectionId === task.sectionId ? 'selected' : ''}>${escapeHtml(s.sectionName)}</option>`
     ).join('');
@@ -262,7 +315,7 @@
             </div>
           ` : `
             <div style="font-size:12px; color:var(--text-secondary);">
-              ${task.scheduleDateTime ? escapeHtml(scheduleBadgeInfo(task).label) : 'Not scheduled'}
+              ${schedInfo ? escapeHtml(schedInfo.label) : 'Not scheduled'}
             </div>
           `}
         </div>
@@ -434,11 +487,17 @@
   }
 
   function wireBoardEvents(activeSection, canReorderHere) {
+    if (sortableInstance) {
+      sortableInstance.destroy();
+      sortableInstance = null;
+    }
+
     document.querySelectorAll('[data-view-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         ui.view = btn.dataset.viewId;
         ui.drawerOpen = false;
         render();
+        flushPendingRefresh();
       });
     });
 
@@ -455,6 +514,7 @@
           const taskId = e.dataTransfer?.getData('text/plain');
           const targetSectionId = secEl.dataset.dropSection;
           if (!taskId || !targetSectionId) return;
+          droppedOnSidebar = true;
           try {
             await fetchJson('/Tasks/ReorderTasks', {
               method: 'POST',
@@ -469,6 +529,7 @@
 
       document.querySelectorAll('.ff-task-row[draggable="true"]').forEach((row) => {
         row.addEventListener('dragstart', (e) => {
+          droppedOnSidebar = false;
           e.dataTransfer?.setData('text/plain', row.dataset.taskId || '');
         });
       });
@@ -535,6 +596,7 @@
       row.addEventListener('click', () => {
         ui.selectedTaskId = row.dataset.taskId;
         render();
+        flushPendingRefresh();
       });
     });
 
@@ -550,6 +612,7 @@
       cancelAddSecBtn.addEventListener('click', () => {
         ui.addingSection = false;
         render();
+        flushPendingRefresh();
       });
     }
     const addSecForm = document.getElementById('addSectionInlineForm');
@@ -577,13 +640,18 @@
       secTitleEl.addEventListener('click', () => {
         const input = document.createElement('input');
         input.className = 'ff-input';
+        input.dataset.inlineRename = 'true';
         input.style.width = '220px';
         input.value = activeSection.sectionName;
         secTitleEl.replaceWith(input);
         input.focus();
         input.select();
 
+        let done = false;
+
         const commit = async () => {
+          if (done) return;
+          done = true;
           const nextName = input.value.trim();
           if (nextName && nextName !== activeSection.sectionName) {
             try {
@@ -598,11 +666,20 @@
             }
           }
           render();
+          flushPendingRefresh();
         };
 
         input.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') { e.preventDefault(); commit(); }
-          if (e.key === 'Escape') render();
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commit();
+          } else if (e.key === 'Escape') {
+            if (done) return;
+            done = true;
+            e.preventDefault();
+            render();
+            flushPendingRefresh();
+          }
         });
         input.addEventListener('blur', commit);
       });
@@ -675,12 +752,18 @@
 
     if (canReorderHere && typeof Sortable !== 'undefined') {
       const activeListEl = document.getElementById('activeTasksList');
-      if (sortableInstance) sortableInstance.destroy();
       if (activeListEl && activeListEl.children.length > 0) {
         sortableInstance = new Sortable(activeListEl, {
           handle: '.ff-drag-handle',
           animation: 140,
+          onStart: () => {
+            droppedOnSidebar = false;
+          },
           onEnd: async (evt) => {
+            if (droppedOnSidebar || evt.oldIndex === evt.newIndex) {
+              droppedOnSidebar = false;
+              return;
+            }
             const rows = [...activeListEl.querySelectorAll('.ff-task-row')];
             const movedEl = evt.item;
             const taskId = movedEl.dataset.taskId;
@@ -719,6 +802,7 @@
     document.getElementById('detailCloseBtn')?.addEventListener('click', () => {
       ui.selectedTaskId = null;
       render();
+      flushPendingRefresh();
     });
 
     document.getElementById('detailSaveTextBtn')?.addEventListener('click', async () => {
@@ -938,6 +1022,7 @@
     document.getElementById('ai-modal')?.classList.remove('open');
   });
 
+  rootEl.addEventListener('focusout', flushPendingRefresh);
   window.addEventListener('focus', scheduleDebouncedRefresh);
 
   if (window.FlowForgeSignalR && window.FlowForgeSignalR.connection) {
