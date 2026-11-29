@@ -2,11 +2,40 @@ using FlowForge.Core.Enums;
 using FlowForge.Core.Domain.Entities;
 using FlowForge.Core.Domain.RepositoryContract;
 using FlowForge.Core.DTO;
+using FlowForge.Core.Exceptions;
 using FlowForge.Core.ServiceContracts;
 namespace FlowForge.Core.Services;
 
 public class TaskService(ITaskRepository taskRepository, IProjectService projectService, INotificationService notificationService, ISectionRepository sectionRepository) : ITaskService
 {
+    private static readonly int[] AllowedIntervals = [1, 7, 14, 30];
+
+    public async Task<TaskBoardViewModel> GetProjectBoardAsync(Guid userId, Guid projectId)
+    {
+        if (projectId == Guid.Empty || userId == Guid.Empty)
+        {
+            throw new ArgumentException("ProjectId or userId cannot be empty.");
+        }
+
+        var project = await projectService.GetProjectById(userId, projectId);
+        var accepted = ProjectAccessGuard.GetAcceptedMember(project.ProjectMembers, userId);
+        if (accepted == null)
+        {
+            if (project.ProjectVisibility == ProjectVisibility.Public)
+            {
+                throw new PublicProjectJoinAllowedException();
+            }
+            throw new UnauthorizedAccessException("You do not have access to this project.");
+        }
+
+        var board = await taskRepository.GetProjectBoardAsync(projectId)
+            ?? throw new KeyNotFoundException("Project not found.");
+
+        board.CurrentUserId = userId;
+        board.CurrentUserRole = accepted.MemberRole.ToString();
+        board.CanManage = accepted.MemberRole == ProjectRole.Creator || accepted.MemberRole == ProjectRole.Moderator;
+        return board;
+    }
 
     public async Task<TaskResponse> AddTask(Guid userId, TaskAddRequest? task)
     {
@@ -98,19 +127,26 @@ public class TaskService(ITaskRepository taskRepository, IProjectService project
         return saved?.ToTaskResponse();
     }
 
-    public async Task<IEnumerable<TaskResponse>?> GetAllCompletedTask(Guid userId)
+    public async Task<TaskResponse> ScheduleTaskJsonAsync(Guid userId, ScheduleTaskJsonRequest request)
     {
-        var allProjectss = await projectService.GetProjects(userId);
-        List<List<TaskResponse>>? tasks = [];
-        foreach (var project in allProjectss)
+        ArgumentNullException.ThrowIfNull(request);
+        var project = await projectService.GetProjectById(userId, request.ProjectId);
+        ProjectAccessGuard.RequireManager(project, userId);
+
+        if (request.IsRecurring && !AllowedIntervals.Contains(request.RecurringInterval))
         {
-            //tasks.Add([.. (await GetAllProjectTasks(userId, project.ProjectId))?.Where(task => task.Success)]);
+            throw new ArgumentException("RecurringInterval must be 1, 7, 14, or 30 days.");
         }
-        if (tasks.Count == 0)
-        {
-            return null;
-        }
-        return tasks.SelectMany(x => x).ToList();
+
+        var task = await taskRepository.GetTaskById(request.ProjectId, request.TaskId)
+            ?? throw new KeyNotFoundException("Task not found.");
+
+        task.ScheduleDateTime = request.ScheduleDateTime.UtcDateTime;
+        task.IsRecurring = request.IsRecurring;
+        task.RecurringInterval = request.IsRecurring ? request.RecurringInterval : 0;
+
+        await taskRepository.UpdateTaskSchedule(task);
+        return task.ToTaskResponse();
     }
 
     public async Task<bool> DeleteTask(Guid userId, Guid projectId, Guid taskId)

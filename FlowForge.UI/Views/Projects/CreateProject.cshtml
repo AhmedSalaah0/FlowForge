@@ -1,105 +1,64 @@
-@using FlowForge.Core.DTO
 @model ProjectAddRequest
 @{
-    ViewBag.Title = "Add new project";
+    ViewBag.Title = "New Project";
 }
 
-<div class="container mt-5">
-    <div class="card bg-dark text-light shadow-sm border border-secondary mx-auto" style="max-width: 500px; width: 100%;">
-        <div class="card-body">
-            <h2 class="card-title mb-4 text-primary">
-                <i class="fas fa-layer-group me-2"></i> Add New Project
-            </h2>
+<div class="ff-shell">
+    <div class="ff-form-card">
+        <h1 class="ff-page-title" style="margin-bottom:4px;">New Project</h1>
+        <p class="ff-page-subtitle" style="margin-bottom:18px;">Create a workspace for your team</p>
 
-            <form asp-controller="Projects" asp-action="CreateProject">
-                <div class="mb-3">
-                    <label asp-for="ProjectTitle" class="form-label">Project Title</label>
-                    <input asp-for="ProjectTitle" class="form-control bg-dark text-light border-secondary" placeholder="Enter project title" />
-                    <span asp-validation-for="ProjectTitle" class="text-danger small"></span>
+        <form asp-controller="Projects" asp-action="CreateProject" method="post">
+            @Html.AntiForgeryToken()
+
+            <div class="ff-field">
+                <label asp-for="ProjectTitle" class="ff-label">Project Title</label>
+                <input asp-for="ProjectTitle" class="ff-input" placeholder="e.g. FlowForge v2" required />
+                <span asp-validation-for="ProjectTitle" class="text-danger small"></span>
+            </div>
+
+            <div class="ff-field">
+                <label class="ff-label">Accent Color</label>
+                <div class="ff-color-grid">
+                    @for (int i = 0; i < ViewBag.ColorOptions.Count; i++)
+                    {
+                        var color = ViewBag.ColorOptions[i] as string;
+                        <label class="ff-color-option" title="@color">
+                            <input asp-for="SelectedColor" type="radio" value="@color" />
+                            <div class="ff-color-swatch" style="background-color:@color;"></div>
+                        </label>
+                    }
                 </div>
+            </div>
 
-                <div class="mb-3">
-                    <label class="form-label">Choose a Color</label>
-                    <div class="d-flex flex-wrap gap-3">
-                        @for (int i = 0; i < ViewBag.ColorOptions.Count; i++)
+            <div class="ff-field">
+                <label asp-for="ProjectVisibility" class="ff-label">Visibility</label>
+                <div style="display:flex; gap:14px;">
+                    <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer;">
+                        <input asp-for="ProjectVisibility" type="radio" value="Private" checked /> Private
+                    </label>
+                    <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer;">
+                        <input asp-for="ProjectVisibility" type="radio" value="Public" /> Public
+                    </label>
+                </div>
+            </div>
+
+            @if (ViewBag.Errors != null)
+            {
+                <div class="ff-alert ff-alert-error">
+                    <ul class="mb-0 ps-3">
+                        @foreach (var error in ViewBag.Errors)
                         {
-                            var color = ViewBag.ColorOptions[i] as string;
-                            <label class="color-option position-relative"
-                                   style="cursor: pointer;"
-                                   title="@color">
-                                <input asp-for="SelectedColor" type="radio" value="@color" class="d-none" />
-                                <div class="circle rounded-circle border border-secondary"
-                                     style="width: 32px; height: 32px; background-color: @color;"></div>
-                            </label>
+                            <li>@error</li>
                         }
-                    </div>
+                    </ul>
                 </div>
+            }
 
-                <div class="mb-3">
-                    <label asp-for="ProjectVisibility" class="form-label">Visibility</label>
-                    <div class="d-flex gap-3">
-                        <div class="form-check">
-                            <input asp-for="ProjectVisibility" class="form-check-input" type="radio" value="Private" id="privateOption" checked />
-                            <label class="form-check-label" for="privateOption">
-                                <i class="fas fa-lock text-danger me-1"></i> Private
-                            </label>
-                        </div>
-                        <div class="form-check">
-                            <input asp-for="ProjectVisibility" class="form-check-input" type="radio" value="Public" id="publicOption" />
-                            <label class="form-check-label" for="publicOption">
-                                <i class="fas fa-globe text-success me-1"></i> Public
-                            </label>
-                        </div>
-                    </div>
-                    <span asp-validation-for="ProjectVisibility" class="text-danger small"></span>
-                </div>
-
-                <button type="submit" class="btn btn-outline-light w-100">
-                    <i class="fas fa-save me-1"></i> Save
-                </button>
-                @if (ViewBag.Errors != null)
-                {
-                    <div class="text-danger mt-2">
-                        <ul>
-                            @foreach (var error in ViewBag.Errors)
-                            {
-                                <li>@error</li>
-                            }
-                        </ul>
-                    </div>
-                }
-            </form>
-        </div>
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:18px;">
+                <a asp-controller="Projects" asp-action="Index" class="ff-btn-ghost">Cancel</a>
+                <button type="submit" class="ff-btn-primary">Create Project</button>
+            </div>
+        </form>
     </div>
 </div>
-@section Scripts {
-    <script>
-        document.addEventListener('DOMContentLoaded', function () {
-            const colorOptions = document.querySelectorAll('.color-option');
-
-            colorOptions.forEach(option => {
-                const input = option.querySelector('input[type="radio"]');
-                const circle = option.querySelector('.circle');
-
-                input.addEventListener('change', function () {
-                    document.querySelectorAll('.color-option .circle').forEach(c => {
-                        c.classList.remove('selected-border');
-                    });
-
-                    if (input.checked) {
-                        circle.classList.add('selected-border');
-                    }
-                });
-                if (input.checked) {
-                    circle.classList.add('selected-border');
-                }
-            });
-        });
-    </script>
-
-    <style>
-        .selected-border {
-            border: 3px solid #eee !important;
-        }
-    </style>
-}

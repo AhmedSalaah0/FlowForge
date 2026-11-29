@@ -30,11 +30,11 @@ namespace FlowForge.Core.Services
             return section.ToSectionResponse();
         }
 
-        public async Task DeleteSection(Guid userId, Guid sectionId)
+        public async Task<bool> DeleteSection(Guid userId, Guid projectId, Guid sectionId)
         {
-            if (userId == Guid.Empty || sectionId == Guid.Empty)
+            if (userId == Guid.Empty || projectId == Guid.Empty || sectionId == Guid.Empty)
             {
-                throw new ArgumentException("Invalid userId or sectionId");
+                throw new ArgumentException("Invalid userId, projectId, or sectionId");
             }
             var section = await _sectionRepository.GetProjectSectionById(sectionId);
            
@@ -42,7 +42,11 @@ namespace FlowForge.Core.Services
             {
                 throw new KeyNotFoundException("Section not found");
             }
-            var project = await projectService.GetProjectById(userId, section.ProjectId);
+            if (section.ProjectId != projectId)
+            {
+                throw new ArgumentException("Section does not belong to the specified project.");
+            }
+            var project = await projectService.GetProjectById(userId, projectId);
             ProjectAccessGuard.RequireManager(project, userId);
 
             var result = await _sectionRepository.DeleteSection(sectionId);
@@ -50,6 +54,7 @@ namespace FlowForge.Core.Services
             {
                 throw new InvalidOperationException("Failed to delete section");
             }
+            return true;
         }
 
         public async Task<SectionResponse> EditSectionName(Guid userId, SectionUpdateRequest sectionUpdateRequest)

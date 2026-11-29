@@ -2,30 +2,22 @@
     Layout = null;
     ViewData["Title"] = "Access Denied";
 }
-
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="utf-8" />
-    <title>@ViewData["Title"]</title>
-    <style>
-        html, body {
-            height: 100%;
-            margin: 0;
-            overflow: hidden;
-        }
-    </style>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - FlowForge</title>
+    <link href="~/StyleSheet.css" rel="stylesheet" />
 </head>
 <body>
-    <div class="d-flex flex-column align-items-center justify-content-center" style="height: 100vh; text-align: center;">
-        <h1 class="display-1 text-danger fw-bold">403</h1>
-        <h2 class="text-secondary">Access Denied</h2>
-        <p class="lead">
-            You don't have permission to access this page.<br />
-            Please contact the administrator if you believe this is a mistake.
-        </p>
-        <a href="/" class="btn btn-primary mt-3">Back to Home</a>
+    <div class="ff-auth-wrap">
+        <div class="ff-auth-card" style="text-align:center;">
+            <div style="font-size:40px; font-weight:700; color:var(--status-overdue); margin-bottom:6px;">403</div>
+            <h1 class="ff-page-title" style="margin-bottom:8px;">Access Denied</h1>
+            <p class="ff-page-subtitle" style="margin-bottom:18px;">You don't have permission to access this resource.</p>
+            <a href="/" class="ff-btn-primary" style="width:100%;">Back to Projects</a>
+        </div>
     </div>
 </body>
 </html>

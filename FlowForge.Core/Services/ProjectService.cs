@@ -43,6 +43,13 @@ namespace FlowForge.Core.Services
                 MembershipStatus = MembershipStatus.ACCEPTED
             };
             project.ProjectMembers.Add(projectMember);
+            project.Sections.Add(new ProjectSection
+            {
+                SectionId = Guid.NewGuid(),
+                ProjectId = project.ProjectId,
+                SectionName = "General",
+                CreatedById = groupAddRequest.CreatedById
+            });
             var group = await projectRepository.CreateProject(project);
             return project.ToProjectResponse(groupAddRequest.CreatedById);
         }

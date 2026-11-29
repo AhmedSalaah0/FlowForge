@@ -1,44 +1,23 @@
-﻿document.addEventListener('DOMContentLoaded', () => {
-    const profileMenu = document.getElementById('profileMenu');
-    const dropdownTrigger = document.getElementById('profileDropdown');
-    const nameSpan = document.getElementById('name-span');
+﻿document.addEventListener('DOMContentLoaded', async () => {
+  const triggerEl = document.getElementById('profileTrigger');
+  const popoverEl = document.getElementById('profilePopover');
+  if (!triggerEl || !popoverEl) return;
 
-    fetch('/Account/me', {
-        method: 'GET',
-        headers: {
-            'X-Requested-With': 'XMLHttpRequest',
-            'Accept': 'text/html'
-        }
-    })
-        .then(response => {
-            console.log(`Resopnse status: ${response.status}`);
-            if (!response.ok) {
-                throw new Error(`Http Error status`);
-            }
-            return response.text();
-        })
-        .then(html => {
-            if (profileMenu) {
-                profileMenu.innerHTML = html;
-                const parser = new DOMParser();
-                const doc = parser.parseFromString(html, "text/html");
+  const { fetchJson, bindPopover } = window.FlowForgeHttp;
+  bindPopover({ triggerEl, popoverEl, alignRight: true });
 
-                const userNameElement = doc.querySelector('#user-name');
-                if (userNameElement) {
-                    const firstName = userNameElement.textContent.trim().split(' ')[0];
-                    nameSpan.innerHTML = `<i class="fa-solid fa-person me-1"></i> ${firstName}`;
-                }
-            }
-            if (dropdownTrigger) {
-                try { new bootstrap.Dropdown(dropdownTrigger); } catch (e) {
-                    console.log('Dropdown already initialized or error:', e);
-                }
-            }
-        })
-        .catch(error => {
-            console.error('Failed to load user data:', error);
-            if (typeof notificationMenu !== 'undefined' && notificationMenu) {
-                notificationMenu.innerHTML = '<div class="text-center text-secondary py-2">Failed to load user data</div>';
-            }
-        });
-})
+  try {
+    const user = await fetchJson('/Account/ProfileSummary');
+    const initialsEl = document.getElementById('profileInitials');
+    const nameEl = document.getElementById('profileShortName');
+    const fullNameEl = document.getElementById('profileMenuFullName');
+    const emailEl = document.getElementById('profileMenuEmail');
+
+    if (initialsEl) initialsEl.textContent = user.initials || 'U';
+    if (nameEl) nameEl.textContent = (user.personName || 'Account').split(' ')[0];
+    if (fullNameEl) fullNameEl.textContent = user.personName || 'Account';
+    if (emailEl) emailEl.textContent = user.email || '';
+  } catch {
+    // Non-blocking fallback keeps defaults in DOM
+  }
+});

@@ -16,6 +16,70 @@ namespace FlowForge.UI.Controllers
     public class NotificationController(INotificationService notificationService, UserManager<ApplicationUser> userManager) : Controller
     {
 
+        [HttpGet("List")]
+        public async Task<IActionResult> List()
+        {
+            var user = await userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return Unauthorized(new { error = "User not found" });
+            }
+
+            var notifications = await notificationService.GetNotifications(user.Id);
+            var unreadCount = notifications.Count(n => !n.IsRead);
+            var items = notifications.Select(n => new
+            {
+                notificationId = n.NotificationId,
+                message = n.Message,
+                notificationType = n.NotificationType.ToString(),
+                projectId = n.ProjectId,
+                projectTitle = n.Project?.ProjectTitle,
+                isRead = n.IsRead,
+                createdAt = DateTime.SpecifyKind(n.CreatedAt, DateTimeKind.Utc).ToString("O")
+            });
+
+            return Ok(new { unreadCount, items });
+        }
+
+        [HttpPost("MarkRead/{notificationId:guid}")]
+        public async Task<IActionResult> MarkRead(Guid notificationId)
+        {
+            var user = await userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return Unauthorized(new { error = "User not found" });
+            }
+
+            await notificationService.MarkNotificationAsRead(notificationId, user.Id);
+            return Ok(new { success = true });
+        }
+
+        [HttpPost("Dismiss/{notificationId:guid}")]
+        public async Task<IActionResult> Dismiss(Guid notificationId)
+        {
+            var user = await userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return Unauthorized(new { error = "User not found" });
+            }
+
+            var deleted = await notificationService.DeleteNotification(notificationId, user.Id);
+            return Ok(new { success = deleted });
+        }
+
+        [HttpPost("ClearAll")]
+        public async Task<IActionResult> ClearAll()
+        {
+            var user = await userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return Unauthorized(new { error = "User not found" });
+            }
+
+            await notificationService.DeleteAllNotifications(user.Id);
+            return Ok(new { success = true });
+        }
+
         [HttpGet]
         public async Task<IActionResult> Index()
         {

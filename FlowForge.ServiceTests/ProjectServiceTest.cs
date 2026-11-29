@@ -71,6 +71,8 @@ namespace FlowForge.ServiceTests
             projectResponse.ProjectId.Should().NotBe(Guid.Empty);
             projectResponse.CreatedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(5));
             projectResponse.CreatedById.Should().Be(userId);
+            _projectRepositoryMock.Verify(p => p.CreateProject(It.Is<Project>(proj =>
+                proj.Sections.Any(s => s.SectionName == "General" && s.CreatedById == userId))), Times.Once);
         }
         #endregion
 

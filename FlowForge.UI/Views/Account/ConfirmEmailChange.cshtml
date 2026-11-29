@@ -2,15 +2,22 @@
     ViewData["Title"] = "Confirm Email Change";
 }
 
-<div class="container py-5 text-center">
-    <h2 class="mb-4">@ViewData["Title"]</h2>
+<div class="ff-auth-wrap">
+    <div class="ff-auth-card" style="text-align:center;">
+        <h1 class="ff-page-title" style="margin-bottom:12px;">Email Confirmation</h1>
 
-    <div class="alert alert-info">
-        @ViewBag.Message
+        @if (ViewBag.Message != null)
+        {
+            <div class="ff-alert ff-alert-info">@ViewBag.Message</div>
+        }
+        @if (!ViewData.ModelState.IsValid)
+        {
+            foreach (var error in ViewData.ModelState.Values.SelectMany(v => v.Errors))
+            {
+                <div class="ff-alert ff-alert-error">@error.ErrorMessage</div>
+            }
+        }
+
+        <a asp-controller="Projects" asp-action="Index" class="ff-btn-primary" style="width:100%;">Go to Projects</a>
     </div>
-
-    <a asp-controller="Projects" asp-action="Index" class="btn btn-primary mt-3">
-        Go Home
-    </a>
 </div>
-

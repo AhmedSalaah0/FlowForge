@@ -1,67 +1,43 @@
-@using FlowForge.Core.DTO
 @model LoginDTO
 @{
-    ViewBag.Title = "Login";
+    ViewBag.Title = "Sign in";
 }
 
-<div class="d-flex justify-content-center align-items-center mt-4 px-3">
-    <div class="card p-4 p-md-5"
-         style="width: 100%; max-width: 400px;">
-         
-        <div class="text-center mb-4">
-            <i class="fas fa-user-circle fa-3x text-primary mb-3"></i>
-            <h3 class="fw-bold">Welcome Back</h3>
+<div class="ff-auth-wrap">
+    <div class="ff-auth-card">
+        <div style="margin-bottom:20px;">
+            <h1 class="ff-page-title">Sign in to FlowForge</h1>
+            <p class="ff-page-subtitle">Enter your credentials to continue</p>
         </div>
 
-        <form asp-action="Login" asp-controller="Account" asp-route-ReturnUrl="@Context.Request.Query["ReturnUrl"]">
-            <div class="mb-3">
-                <label asp-for="Email" class="form-label">
-                    <i class="fas fa-envelope me-2"></i>Email address
-                </label>
-                <input asp-for="Email" class="form-control "
-                       placeholder="example@example.com" />
+        <form asp-action="Login" asp-controller="Account" asp-route-ReturnUrl="@Context.Request.Query["ReturnUrl"]" method="post">
+            @Html.AntiForgeryToken()
+
+            <div class="ff-field">
+                <label asp-for="Email" class="ff-label">Email</label>
+                <input asp-for="Email" class="ff-input" placeholder="you@example.com" />
                 <span asp-validation-for="Email" class="text-danger small"></span>
             </div>
 
-            <div class="mb-3">
-                <label asp-for="Password" class="form-label">
-                    <i class="fas fa-lock me-2"></i>Password
-                </label>
-                <input asp-for="Password" type="password"
-                       class="form-control"
-                       placeholder="Enter your password" />
+            <div class="ff-field">
+                <label asp-for="Password" class="ff-label">Password</label>
+                <input asp-for="Password" type="password" class="ff-input" placeholder="••••••••" />
                 <span asp-validation-for="Password" class="text-danger small"></span>
             </div>
 
-            <div class="mt-4 mb-4 d-flex justify-content-between align-items-center">
-                <div class="form-check">
-                    <input asp-for="RememberMe" class="form-check-input" />
-                    <label asp-for="RememberMe" class="form-check-label">Remember me</label>
-                </div>
-
-                <a asp-action="ForgotPassword" asp-controller="Account"
-                   class="text-light fw-bold text-decoration-underline">
-                    Forgot Password?
-                </a>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin:14px 0 18px; font-size:12px;">
+                <label style="display:flex; align-items:center; gap:6px; color:var(--text-secondary); cursor:pointer;">
+                    <input asp-for="RememberMe" /> Remember me
+                </label>
+                <a asp-action="ForgotPassword" asp-controller="Account" class="jump-link">Forgot password?</a>
             </div>
 
-
-            <button type="submit" class="btn btn-primary w-100 py-2">
-                <i class="fas fa-sign-in-alt me-2"></i>Login
-            </button>
+            <button type="submit" class="ff-btn-primary" style="width:100%;">Sign in</button>
         </form>
 
-        <div class="mt-4 text-center">
-            <p class="mb-0 text-light">
-                Don't have an account?
-                <a asp-action="Register" asp-controller="Account" class="fw-bold text-decoration-underline">
-                    Register here
-                </a>
-            </p>
+        <div style="margin-top:16px; text-align:center; font-size:12px; color:var(--text-secondary);">
+            Don't have an account?
+            <a asp-action="Register" asp-controller="Account" class="jump-link">Register</a>
         </div>
     </div>
 </div>
-
-@section Scripts {
-    <partial name="_ValidationScriptsPartial" />
-}

@@ -12,7 +12,7 @@ namespace FlowForge.Core.ServiceContracts
         Task<SectionResponse> AddSection(Guid userId, SectionAddRequest sectionAddRequest);
         Task<List<SectionWithTasksResponse>> GetAllProjectSections(Guid userId, Guid projectId);
         Task<SectionWithTasksResponse?> GetSectionById(Guid userId, Guid sectionId);
-        Task DeleteSection(Guid userId, Guid sectionId);
+        Task<bool> DeleteSection(Guid userId, Guid projectId, Guid sectionId);
 
         Task<SectionResponse> EditSectionName(Guid userId, SectionUpdateRequest sectionUpdateRequest);
         //Task UpdateSection(Guid userId, SectionUpdateRequest sectionUpdateRequest);

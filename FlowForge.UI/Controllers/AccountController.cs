@@ -232,6 +232,32 @@ namespace FlowForge.UI.Controllers
         }
 
         [HttpGet]
+        public async Task<IActionResult> ProfileSummary()
+        {
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return Unauthorized(new { error = "User not found" });
+            }
+
+            var name = !string.IsNullOrWhiteSpace(user.PersonName)
+                ? user.PersonName.Trim()
+                : (!string.IsNullOrWhiteSpace(user.Email) ? user.Email.Trim() : "User");
+            var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var initials = parts.Length >= 2
+                ? $"{char.ToUpperInvariant(parts[0][0])}{char.ToUpperInvariant(parts[1][0])}"
+                : char.ToUpperInvariant(name[0]).ToString();
+
+            return Ok(new
+            {
+                userId = user.Id,
+                personName = name,
+                email = user.Email,
+                initials
+            });
+        }
+
+        [HttpGet]
         public async Task<IActionResult> Profile()
         {
             var user = await _userManager.GetUserAsync(User);
