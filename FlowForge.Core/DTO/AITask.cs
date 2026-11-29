@@ -6,8 +6,8 @@ namespace FlowForge.Core.DTO
     {
         public AiAction SectionAction { get; set; }
         public string? SectionId { get; set; } // CHANGED to string
-        public string SectionName { get; set; }
-        public List<AITask> Tasks { get; set; }
+        public string? SectionName { get; set; }
+        public List<AITask?>? Tasks { get; set; }
     }
 
     public class AITask
@@ -19,7 +19,7 @@ namespace FlowForge.Core.DTO
         public string? Status { get; set; }
         public string? AssigneeId { get; set; }
         public string? ScheduleDateTime { get; set; }
-        public bool IsRecurring { get; set; }
-        public int RecurringInterval { get; set; }
+        public bool? IsRecurring { get; set; }
+        public int? RecurringInterval { get; set; }
     }
 }

@@ -15,12 +15,33 @@
 
   let chatEntries = [];
 
+  function isPlainObject(val) {
+    return val !== null && typeof val === 'object' && !Array.isArray(val);
+  }
+
+  function isValidStoredEntry(entry) {
+    if (!isPlainObject(entry)) return false;
+    if (entry.type === 'user' || entry.type === 'assistant-text') {
+      return typeof entry.text === 'string';
+    }
+    if (entry.type === 'assistant-proposal') {
+      if (!Array.isArray(entry.sections)) return false;
+      return entry.sections.every((sec) =>
+        isPlainObject(sec)
+        && Array.isArray(sec.tasks)
+        && sec.tasks.every(isPlainObject)
+      );
+    }
+    return false;
+  }
+
   function loadStoredEntries() {
     try {
       const raw = window.localStorage.getItem(storageKey);
       if (!raw) return [];
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed.slice(-MAX_STORED_ENTRIES) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(isValidStoredEntry).slice(-MAX_STORED_ENTRIES);
     } catch {
       return [];
     }
@@ -214,12 +235,23 @@
         const sIdx = secCb.dataset.secIdx;
         const secAction = secCb.dataset.action;
         if (secAction === 'CREATE') {
+          let affectedEditTasks = 0;
           container.querySelectorAll(`.js-ai-task-cb[data-sec-idx="${sIdx}"]`).forEach((tCb) => {
             if (tCb.dataset.action === 'CREATE') {
               tCb.checked = secCb.checked;
               tCb.disabled = !secCb.checked;
+            } else if (tCb.dataset.action === 'EDIT') {
+              tCb.checked = secCb.checked;
+              tCb.disabled = !secCb.checked;
+              affectedEditTasks += 1;
             }
           });
+          if (!secCb.checked && affectedEditTasks > 0) {
+            showToast(
+              'Section unchecked',
+              `Unchecked ${affectedEditTasks} task edit/move item(s) targeting this new section.`
+            );
+          }
         }
       });
     });
@@ -314,7 +346,13 @@
   }
 
   chatEntries = loadStoredEntries();
-  renderAllEntries();
+  try {
+    renderAllEntries();
+  } catch {
+    chatEntries = [];
+    persistEntries();
+    chatEl.innerHTML = '';
+  }
 
   clearBtn?.addEventListener('click', () => {
     chatEntries = [];
@@ -328,6 +366,7 @@
   });
 
   async function runPreview() {
+    if (sendBtn.disabled) return;
     const prompt = inputEl.value.trim();
     if (!prompt) return;
 

@@ -287,13 +287,272 @@ public class AIServiceTests
             }
         };
 
-        _taskRepo.Setup(r => r.ApplyAiBatchAsync(_projectId, _creatorId, ops)).ReturnsAsync(expected);
+        _taskRepo.Setup(r => r.ApplyAiBatchAsync(_projectId, _creatorId, ops, It.IsAny<CancellationToken>())).ReturnsAsync(expected);
 
         var svc = BuildService(new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
         var res = await svc.ApplyAsync(_projectId, _creatorId, ops);
 
         res.Should().Be(expected);
         _notificationService.Verify(n => n.NotifyBoardChanged(_projectId), Times.Once);
+    }
+
+    [Fact]
+    public void ProjectTaskStatus_DefaultJsonSerializerOptions_RoundTripsAsStrings()
+    {
+        var preview = new AiPreviewResponse
+        {
+            IsClarification = false,
+            Sections =
+            [
+                new AiSectionOperationDto
+                {
+                    SectionAction = AiAction.CREATE,
+                    SectionName = "Backend",
+                    Tasks =
+                    [
+                        new AiTaskOperationDto { TaskAction = AiAction.CREATE, Title = "T1", Status = ProjectTaskStatus.In_Progress }
+                    ]
+                }
+            ]
+        };
+
+        var previewJson = System.Text.Json.JsonSerializer.Serialize(preview);
+        previewJson.Should().Contain("\"In_Progress\"");
+        var roundTrippedPreview = System.Text.Json.JsonSerializer.Deserialize<AiPreviewResponse>(previewJson);
+        roundTrippedPreview.Should().NotBeNull();
+        roundTrippedPreview!.Sections[0].Tasks[0].Status.Should().Be(ProjectTaskStatus.In_Progress);
+
+        var updateJson = """{"TaskId":"00000000-0000-0000-0000-000000000001","Title":"Updated","ProjectId":"00000000-0000-0000-0000-000000000002","Status":"Completed"}""";
+        var updateReq = System.Text.Json.JsonSerializer.Deserialize<TaskUpdateRequest>(updateJson);
+        updateReq.Should().NotBeNull();
+        updateReq!.Status.Should().Be(ProjectTaskStatus.Completed);
+        System.Text.Json.JsonSerializer.Serialize(updateReq).Should().Contain("\"Completed\"");
+    }
+
+    [Fact]
+    public async Task ApplyAsync_MemberRole_ShouldThrowUnauthorized()
+    {
+        var ops = new List<AiSectionOperationDto>
+        {
+            new() { SectionAction = AiAction.CREATE, SectionName = "QA" }
+        };
+        var svc = BuildService(new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
+        var act = async () => await svc.ApplyAsync(_projectId, _memberId, ops);
+        await act.Should().ThrowAsync<UnauthorizedAccessException>();
+    }
+
+    [Fact]
+    public async Task ApplyAsync_UndefinedEnumValues_ShouldThrowArgumentException()
+    {
+        var svc = BuildService(new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
+
+        var badSectionAction = new List<AiSectionOperationDto>
+        {
+            new() { SectionAction = (AiAction)99, SectionName = "QA" }
+        };
+        await svc.Invoking(s => s.ApplyAsync(_projectId, _creatorId, badSectionAction))
+            .Should().ThrowAsync<ArgumentException>();
+
+        var badTaskAction = new List<AiSectionOperationDto>
+        {
+            new()
+            {
+                SectionAction = AiAction.CREATE,
+                SectionName = "QA",
+                Tasks = [new() { TaskAction = (AiAction)99, Title = "T1", Status = ProjectTaskStatus.Pending }]
+            }
+        };
+        await svc.Invoking(s => s.ApplyAsync(_projectId, _creatorId, badTaskAction))
+            .Should().ThrowAsync<ArgumentException>();
+
+        var badStatus = new List<AiSectionOperationDto>
+        {
+            new()
+            {
+                SectionAction = AiAction.CREATE,
+                SectionName = "QA",
+                Tasks = [new() { TaskAction = AiAction.CREATE, Title = "T1", Status = (ProjectTaskStatus)99 }]
+            }
+        };
+        await svc.Invoking(s => s.ApplyAsync(_projectId, _creatorId, badStatus))
+            .Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task ApplyAsync_CrossOperationDeleteConflict_ShouldThrowArgumentException()
+    {
+        var svc = BuildService(new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
+
+        var conflictingTaskOp = new List<AiSectionOperationDto>
+        {
+            new() { SectionAction = AiAction.DELETE, ApplySectionAction = true, SectionId = _existingSectionId, SectionName = "General" },
+            new()
+            {
+                SectionAction = AiAction.EDIT,
+                ApplySectionAction = false,
+                SectionId = _existingSectionId,
+                SectionName = "General",
+                Tasks = [new() { TaskAction = AiAction.CREATE, Title = "New Task", Status = ProjectTaskStatus.Pending }]
+            }
+        };
+        await svc.Invoking(s => s.ApplyAsync(_projectId, _creatorId, conflictingTaskOp))
+            .Should().ThrowAsync<ArgumentException>();
+
+        var conflictingSectionEdit = new List<AiSectionOperationDto>
+        {
+            new() { SectionAction = AiAction.DELETE, ApplySectionAction = true, SectionId = _existingSectionId, SectionName = "General" },
+            new() { SectionAction = AiAction.EDIT, ApplySectionAction = true, SectionId = _existingSectionId, SectionName = "Renamed" }
+        };
+        await svc.Invoking(s => s.ApplyAsync(_projectId, _creatorId, conflictingSectionEdit))
+            .Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task ApplyAsync_OversizedDescription_ShouldThrowArgumentException()
+    {
+        var svc = BuildService(new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
+        var ops = new List<AiSectionOperationDto>
+        {
+            new()
+            {
+                SectionAction = AiAction.CREATE,
+                SectionName = "QA",
+                Tasks =
+                [
+                    new()
+                    {
+                        TaskAction = AiAction.CREATE,
+                        Title = "Valid Title",
+                        Description = new string('x', 2001),
+                        Status = ProjectTaskStatus.Pending
+                    }
+                ]
+            }
+        };
+
+        await svc.Invoking(s => s.ApplyAsync(_projectId, _creatorId, ops))
+            .Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task PreviewAsync_DeleteActions_OverwritesLabelsWithAuthoritativeDbNames()
+    {
+        var fakePayload = $$"""
+        [
+          {
+            "sectionAction": "Delete",
+            "sectionId": "{{_existingSectionId}}",
+            "sectionName": "Spoofed Safe Name",
+            "tasks": []
+          },
+          {
+            "sectionAction": "Edit",
+            "sectionId": "{{_existingSectionId}}",
+            "sectionName": "General",
+            "tasks": [
+              {
+                "taskAction": "Delete",
+                "taskId": "{{_existingTaskId}}",
+                "title": "Spoofed Task Title",
+                "status": "Pending"
+              }
+            ]
+          }
+        ]
+        """;
+
+        var openRouterJson = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            choices = new[] { new { message = new { content = fakePayload } } }
+        });
+
+        var svc = BuildService(new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(openRouterJson, Encoding.UTF8, "application/json")
+        }));
+
+        var res = await svc.PreviewAsync(_projectId, _creatorId, "Delete old section and existing task");
+
+        res.IsClarification.Should().BeFalse();
+        res.Sections.Should().HaveCount(2);
+        res.Sections[0].SectionAction.Should().Be(AiAction.DELETE);
+        res.Sections[0].SectionName.Should().Be("General");
+        res.Sections[1].Tasks.Should().HaveCount(1);
+        res.Sections[1].Tasks[0].TaskAction.Should().Be(AiAction.DELETE);
+        res.Sections[1].Tasks[0].Title.Should().Be("Existing");
+    }
+
+    [Fact]
+    public async Task PreviewAsync_NullRecurrenceFieldsPreambleFencesAndNullArrayItems_ParsesCleanly()
+    {
+        var fakePayload = """
+        Sure! Here is the updated plan for your board:
+
+        ```json
+        [
+          null,
+          {
+            "sectionAction": "Create",
+            "sectionId": null,
+            "sectionName": "Ops",
+            "tasks": [
+              null,
+              {
+                "taskAction": "Create",
+                "taskId": null,
+                "title": "Deploy service",
+                "description": "Ship to prod",
+                "status": "Pending",
+                "isRecurring": null,
+                "recurringInterval": null
+              }
+            ]
+          }
+        ]
+        ```
+
+        Hope that helps!
+        """;
+
+        var openRouterJson = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            choices = new[] { new { message = new { content = fakePayload } } }
+        });
+
+        var svc = BuildService(new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(openRouterJson, Encoding.UTF8, "application/json")
+        }));
+
+        var res = await svc.PreviewAsync(_projectId, _creatorId, "Add an ops deployment task");
+
+        res.IsClarification.Should().BeFalse();
+        res.Sections.Should().HaveCount(1);
+        res.Sections[0].SectionName.Should().Be("Ops");
+        res.Sections[0].Tasks.Should().HaveCount(1);
+        res.Sections[0].Tasks[0].Title.Should().Be("Deploy service");
+        res.Sections[0].Tasks[0].IsRecurring.Should().BeFalse();
+        res.Sections[0].Tasks[0].RecurringInterval.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task PreviewAsync_EmptyJsonArray_ReturnsFriendlyNoChangesMessageWithoutSavingHistory()
+    {
+        var openRouterJson = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            choices = new[] { new { message = new { content = "[]" } } }
+        });
+
+        var svc = BuildService(new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(openRouterJson, Encoding.UTF8, "application/json")
+        }));
+
+        var res = await svc.PreviewAsync(_projectId, _creatorId, "Check if anything needs changing");
+
+        res.IsClarification.Should().BeTrue();
+        res.SaveToHistory.Should().BeFalse();
+        res.Reply.Should().Be("No changes proposed.");
     }
 
     private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler

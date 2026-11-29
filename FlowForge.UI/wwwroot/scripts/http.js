@@ -144,6 +144,31 @@
     });
   });
 
+  function clearAiChatStorage() {
+    try {
+      const keysToRemove = [];
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (key && key.startsWith('ff:ai-chat:')) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((key) => window.localStorage.removeItem(key));
+    } catch {
+      // Ignore storage access errors in private/restricted modes.
+    }
+  }
+
+  document.addEventListener('submit', (e) => {
+    const form = e.target;
+    if (form instanceof HTMLFormElement) {
+      const action = form.getAttribute('action') || '';
+      if (/logout/i.test(action)) {
+        clearAiChatStorage();
+      }
+    }
+  });
+
   function escapeHtml(value) {
     return String(value ?? '')
       .replaceAll('&', '&amp;')
