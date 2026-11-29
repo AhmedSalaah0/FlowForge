@@ -83,6 +83,7 @@ coverage/
 
 # Optional: exclude environment-specific configs
 appsettings.Development.json
+*.[Pp]ublish[Ss]ettings
 /FlowForge.UI/Properties/PublishProfiles
 /FlowForge.Infrastructure/Migrations/20250729124229_AddSectionWithNullable.cs
 /FlowForge.Infrastructure/Migrations/20250729124229_AddSectionWithNullable.Designer.cs
