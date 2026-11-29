@@ -58,7 +58,7 @@ namespace FlowForge.Infrastructure.Migrations
 
                     b.HasIndex("SenderId");
 
-                    b.ToTable("Notifications", (string)null);
+                    b.ToTable("Notifications");
                 });
 
             modelBuilder.Entity("FlowForge.Core.Domain.Entities.Project", b =>
@@ -108,7 +108,7 @@ namespace FlowForge.Infrastructure.Migrations
 
                     b.HasIndex("ProjectId");
 
-                    b.ToTable("ProjectMembers", (string)null);
+                    b.ToTable("ProjectMembers");
                 });
 
             modelBuilder.Entity("FlowForge.Core.Domain.Entities.ProjectSection", b =>
@@ -156,7 +156,11 @@ namespace FlowForge.Infrastructure.Migrations
                     b.Property<bool>("IsRecurring")
                         .HasColumnType("bit");
 
+                    b.Property<DateTime?>("LastRemindedScheduleAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<decimal?>("Order")
+                        .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<Guid>("ProjectId")

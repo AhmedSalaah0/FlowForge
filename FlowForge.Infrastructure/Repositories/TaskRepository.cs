@@ -195,6 +195,7 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
             return false;
         }
         taskToUpdate.ScheduleDateTime = task.ScheduleDateTime;
+        taskToUpdate.LastRemindedScheduleAt = task.LastRemindedScheduleAt;
         taskToUpdate.IsRecurring = task.IsRecurring;
         taskToUpdate.RecurringInterval = task.RecurringInterval;
         await _context.SaveChangesAsync();
@@ -228,5 +229,248 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
     public Task<IDbContextTransaction> BeginTransactionAsync()
     {
         return _context.Database.BeginTransactionAsync();
+    }
+
+    public async Task<AiApplyResult> ApplyAiBatchAsync(Guid projectId, Guid userId, List<AiSectionOperationDto> operations, CancellationToken ct = default)
+    {
+        if (operations == null || operations.Count == 0)
+        {
+            return new AiApplyResult();
+        }
+
+        static DateTime NormalizeToUtc(DateTime dt) =>
+            dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : DateTime.SpecifyKind(dt, DateTimeKind.Utc);
+
+        return await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            _context.ChangeTracker.Clear();
+            var result = new AiApplyResult();
+            await using var transaction = await _context.Database.BeginTransactionAsync(ct);
+
+            var allowedRecurringIntervals = new HashSet<int> { 1, 7, 14, 30 };
+            var validMemberIds = (await _context.ProjectMembers
+                .AsNoTracking()
+                .Where(pm => pm.ProjectId == projectId &&
+                             pm.MemberId.HasValue &&
+                             (pm.MembershipStatus == MembershipStatus.ACCEPTED || pm.MemberRole == ProjectRole.Creator))
+                .Select(pm => pm.MemberId!.Value)
+                .ToListAsync(ct))
+                .ToHashSet();
+
+            var createdSectionByOp = new Dictionary<AiSectionOperationDto, Guid>();
+            var tempSectionMap = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+            var nextOrderBySection = new Dictionary<Guid, decimal>();
+
+            async Task<decimal> AllocateNextOrderAsync(Guid sectionId)
+            {
+                if (!nextOrderBySection.TryGetValue(sectionId, out var nextOrder))
+                {
+                    var currentMax = await _context.Tasks
+                        .Where(t => t.ProjectId == projectId && t.SectionId == sectionId)
+                        .MaxAsync(t => t.Order, ct);
+                    nextOrder = (currentMax ?? 0m) + 1024m;
+                }
+                nextOrderBySection[sectionId] = nextOrder + 1024m;
+                return nextOrder;
+            }
+
+            async Task<Guid?> ResolveSectionIdAsync(AiSectionOperationDto secOp)
+            {
+                if (createdSectionByOp.TryGetValue(secOp, out var createdId))
+                {
+                    return createdId;
+                }
+                if (secOp.SectionId.HasValue && secOp.SectionId.Value != Guid.Empty)
+                {
+                    var exists = await _context.Sections.AnyAsync(s => s.SectionId == secOp.SectionId.Value && s.ProjectId == projectId, ct);
+                    if (exists) return secOp.SectionId.Value;
+                }
+                else if (!string.IsNullOrWhiteSpace(secOp.ClientTempId) && tempSectionMap.TryGetValue(secOp.ClientTempId, out var mappedId))
+                {
+                    return mappedId;
+                }
+                return null;
+            }
+
+            // 1. Create sections
+            foreach (var secOp in operations.Where(o => o.ApplySectionAction && o.SectionAction == AiAction.CREATE))
+            {
+                var newSection = new ProjectSection
+                {
+                    SectionId = Guid.NewGuid(),
+                    ProjectId = projectId,
+                    SectionName = (secOp.SectionName ?? string.Empty).Trim(),
+                    CreatedById = userId
+                };
+                await _context.Sections.AddAsync(newSection, ct);
+                createdSectionByOp[secOp] = newSection.SectionId;
+                if (!string.IsNullOrWhiteSpace(secOp.ClientTempId))
+                {
+                    tempSectionMap[secOp.ClientTempId] = newSection.SectionId;
+                }
+                nextOrderBySection[newSection.SectionId] = 1024m;
+                result.SectionsCreated++;
+            }
+
+            await _context.SaveChangesAsync(ct);
+
+            // 2. Edit sections
+            foreach (var secOp in operations.Where(o => o.ApplySectionAction && o.SectionAction == AiAction.EDIT && o.SectionId.HasValue))
+            {
+                var existingSection = await _context.Sections
+                    .FirstOrDefaultAsync(s => s.SectionId == secOp.SectionId!.Value && s.ProjectId == projectId, ct);
+                if (existingSection == null)
+                {
+                    result.SkippedWarnings.Add($"Section '{secOp.SectionName}' no longer exists and was skipped.");
+                    continue;
+                }
+
+                existingSection.SectionName = (secOp.SectionName ?? string.Empty).Trim();
+                result.SectionsEdited++;
+            }
+
+            await _context.SaveChangesAsync(ct);
+
+            // 3. Create tasks
+            foreach (var secOp in operations.Where(o => o.SectionAction != AiAction.DELETE))
+            {
+                var resolvedSectionId = await ResolveSectionIdAsync(secOp);
+
+                foreach (var taskOp in (secOp.Tasks ?? []).Where(t => t.TaskAction == AiAction.CREATE))
+                {
+                    if (!resolvedSectionId.HasValue)
+                    {
+                        result.SkippedWarnings.Add($"Skipped creating task '{taskOp.Title}' because its target section no longer exists.");
+                        continue;
+                    }
+
+                    var nextOrder = await AllocateNextOrderAsync(resolvedSectionId.Value);
+                    Guid? validAssigneeId = taskOp.AssigneeId.HasValue && validMemberIds.Contains(taskOp.AssigneeId.Value)
+                        ? taskOp.AssigneeId.Value
+                        : null;
+                    DateTime? normalizedSchedule = taskOp.ScheduleDateTime.HasValue
+                        ? NormalizeToUtc(taskOp.ScheduleDateTime.Value)
+                        : null;
+                    bool isRecurring = normalizedSchedule.HasValue
+                        && taskOp.IsRecurring
+                        && allowedRecurringIntervals.Contains(taskOp.RecurringInterval);
+                    int recurringInterval = isRecurring ? taskOp.RecurringInterval : 0;
+
+                    var newTask = new ProjectTask
+                    {
+                        TaskId = Guid.NewGuid(),
+                        ProjectId = projectId,
+                        SectionId = resolvedSectionId.Value,
+                        CreatedById = userId,
+                        CreatedAt = DateTime.UtcNow,
+                        Title = (taskOp.Title ?? string.Empty).Trim(),
+                        Description = taskOp.Description?.Trim(),
+                        Status = taskOp.Status,
+                        AssigneeId = validAssigneeId,
+                        ScheduleDateTime = normalizedSchedule,
+                        LastRemindedScheduleAt = null,
+                        IsRecurring = isRecurring,
+                        RecurringInterval = recurringInterval,
+                        Order = nextOrder
+                    };
+
+                    await _context.Tasks.AddAsync(newTask, ct);
+                    result.TasksCreated++;
+                }
+            }
+
+            // 4. Edit tasks (Title, Description, Status, Assignee, Schedule/Recurrence, and Section move)
+            foreach (var secOp in operations)
+            {
+                var resolvedSectionId = secOp.SectionAction != AiAction.DELETE
+                    ? await ResolveSectionIdAsync(secOp)
+                    : null;
+
+                foreach (var taskOp in (secOp.Tasks ?? []).Where(t => t.TaskAction == AiAction.EDIT && t.TaskId.HasValue))
+                {
+                    var existingTask = await _context.Tasks
+                        .FirstOrDefaultAsync(t => t.TaskId == taskOp.TaskId!.Value && t.ProjectId == projectId, ct);
+                    if (existingTask == null)
+                    {
+                        result.SkippedWarnings.Add($"Task '{taskOp.Title}' no longer exists and could not be updated.");
+                        continue;
+                    }
+
+                    existingTask.Title = (taskOp.Title ?? string.Empty).Trim();
+                    existingTask.Description = taskOp.Description?.Trim();
+                    existingTask.Status = taskOp.Status;
+
+                    if (resolvedSectionId.HasValue && existingTask.SectionId != resolvedSectionId.Value)
+                    {
+                        existingTask.SectionId = resolvedSectionId.Value;
+                        existingTask.Order = await AllocateNextOrderAsync(resolvedSectionId.Value);
+                    }
+
+                    existingTask.AssigneeId = taskOp.AssigneeId.HasValue && validMemberIds.Contains(taskOp.AssigneeId.Value)
+                        ? taskOp.AssigneeId.Value
+                        : null;
+
+                    DateTime? normalizedSchedule = taskOp.ScheduleDateTime.HasValue
+                        ? NormalizeToUtc(taskOp.ScheduleDateTime.Value)
+                        : null;
+                    bool isRecurring = normalizedSchedule.HasValue
+                        && taskOp.IsRecurring
+                        && allowedRecurringIntervals.Contains(taskOp.RecurringInterval);
+                    int recurringInterval = isRecurring ? taskOp.RecurringInterval : 0;
+
+                    if (existingTask.ScheduleDateTime != normalizedSchedule)
+                    {
+                        existingTask.LastRemindedScheduleAt = null;
+                    }
+                    existingTask.ScheduleDateTime = normalizedSchedule;
+                    existingTask.IsRecurring = isRecurring;
+                    existingTask.RecurringInterval = recurringInterval;
+
+                    result.TasksEdited++;
+                }
+            }
+
+            // 5. Delete tasks
+            foreach (var secOp in operations)
+            {
+                foreach (var taskOp in (secOp.Tasks ?? []).Where(t => t.TaskAction == AiAction.DELETE && t.TaskId.HasValue))
+                {
+                    var existingTask = await _context.Tasks
+                        .FirstOrDefaultAsync(t => t.TaskId == taskOp.TaskId!.Value && t.ProjectId == projectId, ct);
+                    if (existingTask == null || _context.Entry(existingTask).State == EntityState.Deleted)
+                    {
+                        result.SkippedWarnings.Add($"Task '{taskOp.Title}' was already deleted.");
+                        continue;
+                    }
+
+                    _context.Tasks.Remove(existingTask);
+                    result.TasksDeleted++;
+                }
+            }
+
+            // 6. Delete sections
+            foreach (var secOp in operations.Where(o => o.ApplySectionAction && o.SectionAction == AiAction.DELETE && o.SectionId.HasValue))
+            {
+                var existingSection = await _context.Sections
+                    .Include(s => s.Tasks)
+                    .FirstOrDefaultAsync(s => s.SectionId == secOp.SectionId!.Value && s.ProjectId == projectId, ct);
+                if (existingSection == null || _context.Entry(existingSection).State == EntityState.Deleted)
+                {
+                    result.SkippedWarnings.Add($"Section '{secOp.SectionName}' was already deleted.");
+                    continue;
+                }
+
+                if (existingSection.Tasks.Count > 0)
+                {
+                    _context.Tasks.RemoveRange(existingSection.Tasks);
+                }
+                _context.Sections.Remove(existingSection);
+                result.SectionsDeleted++;
+            }
+
+            await _context.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return result;
+        });
     }
 }

@@ -66,13 +66,16 @@
 </div>
 
 <!-- AI Modal (Preview & Apply upgraded in Phase 5) -->
-<div class="ff-modal-backdrop" id="ai-modal" data-project-id="@Model.ProjectId">
+<div class="ff-modal-backdrop" id="ai-modal" data-project-id="@Model.ProjectId" data-user-id="@Model.CurrentUserId">
     <div class="ff-modal-box wide">
         <div class="ff-modal-head">
             <span style="display:flex; align-items:center; gap:8px;">
                 <span style="color:var(--accent);">✦</span> AI Task Assistant
             </span>
-            <button type="button" class="ff-icon-btn" id="aiCloseBtn" aria-label="Close">×</button>
+            <div style="display:flex; align-items:center; gap:6px;">
+                <button type="button" class="ff-btn-ghost ff-btn-sm" id="aiClearBtn" title="Clear chat context">Clear</button>
+                <button type="button" class="ff-icon-btn" id="aiCloseBtn" aria-label="Close">×</button>
+            </div>
         </div>
         <div class="ff-modal-body" style="max-height:58vh;">
             <div id="ai-chat" style="display:flex; flex-direction:column; gap:10px;"></div>

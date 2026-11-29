@@ -1,47 +1,57 @@
-﻿using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Identity;
-using FlowForge.Core.Domain.IdentityEntities;
+﻿using FlowForge.Core.Domain.IdentityEntities;
+using FlowForge.Core.DTO;
 using FlowForge.Core.ServiceContracts;
-namespace FlowForge.UI.Controllers
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+
+namespace FlowForge.UI.Controllers;
+
+[Controller]
+[Route("[controller]")]
+[Authorize]
+public class AIController(
+    IAIService aiService,
+    UserManager<ApplicationUser> userManager,
+    ILogger<AIController> logger) : Controller
 {
-    [Controller]
-    [Route("[controller]")]
-    [Authorize]
-    public class AIController : Controller
+    [HttpPost("Preview")]
+    public async Task<IActionResult> Preview([FromBody] AiPreviewRequest? request, CancellationToken ct)
     {
-        private readonly IAIService _aiService;
-        private readonly UserManager<ApplicationUser> _userManager;
-
-        public AIController(IAIService aiService, UserManager<ApplicationUser> userManager)
+        var user = await userManager.GetUserAsync(User);
+        if (user == null)
         {
-            _aiService = aiService;
-            _userManager = userManager;
+            return Unauthorized(new { error = "User not found" });
+        }
+        if (request == null || request.ProjectId == Guid.Empty)
+        {
+            logger.LogWarning("Invalid AI preview request from user {UserId}. ModelState errors: {Errors}",
+                user.Id,
+                string.Join("; ", ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage)));
+            return BadRequest(new { error = "Invalid AI preview request." });
         }
 
-        [HttpPost]
-        [Route("Refine")]
-        public async Task<IActionResult> Refine([FromBody] AIRequest request)
-        {
-            if (request == null)
-            {
-                return BadRequest("Invalid request body");
-            }
-            
-            var user = await _userManager.GetUserAsync(User);
-            if (user == null) 
-            {
-                return Unauthorized();
-            }
-
-            var response = await _aiService.ProcessPrompt(request.ProjectId, user.Id, request.Message);
-            return Ok(response);
-        }
+        var response = await aiService.PreviewAsync(request.ProjectId, user.Id, request.Prompt, request.History, ct);
+        return Ok(response);
     }
 
-    public class AIRequest
+    [HttpPost("Apply")]
+    public async Task<IActionResult> Apply([FromBody] AiApplyRequest? request, CancellationToken ct)
     {
-        public Guid ProjectId { get; set; }
-        public string Message { get; set; }
+        var user = await userManager.GetUserAsync(User);
+        if (user == null)
+        {
+            return Unauthorized(new { error = "User not found" });
+        }
+        if (request == null || request.ProjectId == Guid.Empty)
+        {
+            logger.LogWarning("Invalid AI apply request from user {UserId}. ModelState errors: {Errors}",
+                user.Id,
+                string.Join("; ", ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage)));
+            return BadRequest(new { error = "Invalid AI apply request." });
+        }
+
+        var result = await aiService.ApplyAsync(request.ProjectId, user.Id, request.Operations, ct);
+        return Ok(result);
     }
 }

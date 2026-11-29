@@ -20,6 +20,7 @@ public interface ITaskRepository
     Task<ProjectTask> AssignTask(ProjectTask task, Guid? MemberId);
     Task<decimal?> GetMaxTaskOrderInSectionAsync(Guid projectId, Guid sectionId);
     Task<List<ProjectTask>> GetSectionTasksOrderedAsync(Guid projectId, Guid sectionId);
+    Task<AiApplyResult> ApplyAiBatchAsync(Guid projectId, Guid userId, List<AiSectionOperationDto> operations, CancellationToken ct = default);
     void UpdateTaskOrder(ProjectTask task);
 
     Task SaveChangesAsync();

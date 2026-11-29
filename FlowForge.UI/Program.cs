@@ -134,6 +134,7 @@ builder.Services.AddHttpClient<IAIService, AIService>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(60);
 });
+builder.Services.AddHostedService<FlowForge.Infrastructure.Services.ScheduledTaskHostedService>();
 
 var app = builder.Build();
 
