@@ -234,10 +234,52 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
     public async Task<AiApplyResult> ApplyAiBatchAsync(Guid projectId, Guid userId, List<AiSectionOperationDto> operations)
     {
         var result = new AiApplyResult();
+        if (operations == null || operations.Count == 0)
+        {
+            return result;
+        }
+
         await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        var allowedRecurringIntervals = new HashSet<int> { 1, 7, 14, 30 };
+        var validMemberIds = (await _context.ProjectMembers
+            .AsNoTracking()
+            .Where(pm => pm.ProjectId == projectId &&
+                         pm.MemberId.HasValue &&
+                         (pm.MembershipStatus == MembershipStatus.ACCEPTED || pm.MemberRole == ProjectRole.Creator))
+            .Select(pm => pm.MemberId!.Value)
+            .ToListAsync())
+            .ToHashSet();
 
         var tempSectionMap = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
         var nextOrderBySection = new Dictionary<Guid, decimal>();
+
+        async Task<decimal> AllocateNextOrderAsync(Guid sectionId)
+        {
+            if (!nextOrderBySection.TryGetValue(sectionId, out var nextOrder))
+            {
+                var currentMax = await _context.Tasks
+                    .Where(t => t.ProjectId == projectId && t.SectionId == sectionId)
+                    .MaxAsync(t => t.Order);
+                nextOrder = (currentMax ?? 0m) + 1024m;
+            }
+            nextOrderBySection[sectionId] = nextOrder + 1024m;
+            return nextOrder;
+        }
+
+        async Task<Guid?> ResolveSectionIdAsync(AiSectionOperationDto secOp)
+        {
+            if (secOp.SectionId.HasValue && secOp.SectionId.Value != Guid.Empty)
+            {
+                var exists = await _context.Sections.AnyAsync(s => s.SectionId == secOp.SectionId.Value && s.ProjectId == projectId);
+                if (exists) return secOp.SectionId.Value;
+            }
+            else if (!string.IsNullOrWhiteSpace(secOp.ClientTempId) && tempSectionMap.TryGetValue(secOp.ClientTempId, out var mappedId))
+            {
+                return mappedId;
+            }
+            return null;
+        }
 
         // 1. Create sections
         foreach (var secOp in operations.Where(o => o.ApplySectionAction && o.SectionAction == AiAction.CREATE))
@@ -246,7 +288,7 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
             {
                 SectionId = Guid.NewGuid(),
                 ProjectId = projectId,
-                SectionName = secOp.SectionName.Trim(),
+                SectionName = (secOp.SectionName ?? string.Empty).Trim(),
                 CreatedById = userId
             };
             await _context.Sections.AddAsync(newSection);
@@ -272,7 +314,7 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
                 continue;
             }
 
-            existingSection.SectionName = secOp.SectionName.Trim();
+            existingSection.SectionName = (secOp.SectionName ?? string.Empty).Trim();
             result.SectionsEdited++;
         }
 
@@ -281,18 +323,9 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
         // 3. Create tasks
         foreach (var secOp in operations.Where(o => o.SectionAction != AiAction.DELETE))
         {
-            Guid? resolvedSectionId = null;
-            if (secOp.SectionId.HasValue && secOp.SectionId.Value != Guid.Empty)
-            {
-                var exists = await _context.Sections.AnyAsync(s => s.SectionId == secOp.SectionId.Value && s.ProjectId == projectId);
-                if (exists) resolvedSectionId = secOp.SectionId.Value;
-            }
-            else if (!string.IsNullOrWhiteSpace(secOp.ClientTempId) && tempSectionMap.TryGetValue(secOp.ClientTempId, out var mappedId))
-            {
-                resolvedSectionId = mappedId;
-            }
+            var resolvedSectionId = await ResolveSectionIdAsync(secOp);
 
-            foreach (var taskOp in secOp.Tasks.Where(t => t.TaskAction == AiAction.CREATE))
+            foreach (var taskOp in (secOp.Tasks ?? []).Where(t => t.TaskAction == AiAction.CREATE))
             {
                 if (!resolvedSectionId.HasValue)
                 {
@@ -300,13 +333,21 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
                     continue;
                 }
 
-                if (!nextOrderBySection.TryGetValue(resolvedSectionId.Value, out var nextOrder))
-                {
-                    var currentMax = await _context.Tasks
-                        .Where(t => t.ProjectId == projectId && t.SectionId == resolvedSectionId.Value)
-                        .MaxAsync(t => t.Order);
-                    nextOrder = (currentMax ?? 0m) + 1024m;
-                }
+                var nextOrder = await AllocateNextOrderAsync(resolvedSectionId.Value);
+                Guid? validAssigneeId = taskOp.AssigneeId.HasValue && validMemberIds.Contains(taskOp.AssigneeId.Value)
+                    ? taskOp.AssigneeId.Value
+                    : null;
+                DateTime? normalizedSchedule = taskOp.ScheduleDateTime.HasValue
+                    ? DateTime.SpecifyKind(
+                        taskOp.ScheduleDateTime.Value.Kind == DateTimeKind.Utc
+                            ? taskOp.ScheduleDateTime.Value
+                            : taskOp.ScheduleDateTime.Value.ToUniversalTime(),
+                        DateTimeKind.Utc)
+                    : null;
+                bool isRecurring = normalizedSchedule.HasValue
+                    && taskOp.IsRecurring
+                    && allowedRecurringIntervals.Contains(taskOp.RecurringInterval);
+                int recurringInterval = isRecurring ? taskOp.RecurringInterval : 0;
 
                 var newTask = new ProjectTask
                 {
@@ -315,22 +356,30 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
                     SectionId = resolvedSectionId.Value,
                     CreatedById = userId,
                     CreatedAt = DateTime.UtcNow,
-                    Title = taskOp.Title.Trim(),
+                    Title = (taskOp.Title ?? string.Empty).Trim(),
                     Description = taskOp.Description?.Trim(),
                     Status = taskOp.Status,
+                    AssigneeId = validAssigneeId,
+                    ScheduleDateTime = normalizedSchedule,
+                    LastRemindedScheduleAt = null,
+                    IsRecurring = isRecurring,
+                    RecurringInterval = recurringInterval,
                     Order = nextOrder
                 };
 
-                nextOrderBySection[resolvedSectionId.Value] = nextOrder + 1024m;
                 await _context.Tasks.AddAsync(newTask);
                 result.TasksCreated++;
             }
         }
 
-        // 4. Edit tasks (Title, Description, Status only)
+        // 4. Edit tasks (Title, Description, Status, Assignee, Schedule/Recurrence, and Section move)
         foreach (var secOp in operations)
         {
-            foreach (var taskOp in secOp.Tasks.Where(t => t.TaskAction == AiAction.EDIT && t.TaskId.HasValue))
+            var resolvedSectionId = secOp.SectionAction != AiAction.DELETE
+                ? await ResolveSectionIdAsync(secOp)
+                : null;
+
+            foreach (var taskOp in (secOp.Tasks ?? []).Where(t => t.TaskAction == AiAction.EDIT && t.TaskId.HasValue))
             {
                 var existingTask = await _context.Tasks
                     .FirstOrDefaultAsync(t => t.TaskId == taskOp.TaskId!.Value && t.ProjectId == projectId);
@@ -340,9 +389,40 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
                     continue;
                 }
 
-                existingTask.Title = taskOp.Title.Trim();
+                existingTask.Title = (taskOp.Title ?? string.Empty).Trim();
                 existingTask.Description = taskOp.Description?.Trim();
                 existingTask.Status = taskOp.Status;
+
+                if (resolvedSectionId.HasValue && existingTask.SectionId != resolvedSectionId.Value)
+                {
+                    existingTask.SectionId = resolvedSectionId.Value;
+                    existingTask.Order = await AllocateNextOrderAsync(resolvedSectionId.Value);
+                }
+
+                existingTask.AssigneeId = taskOp.AssigneeId.HasValue && validMemberIds.Contains(taskOp.AssigneeId.Value)
+                    ? taskOp.AssigneeId.Value
+                    : null;
+
+                DateTime? normalizedSchedule = taskOp.ScheduleDateTime.HasValue
+                    ? DateTime.SpecifyKind(
+                        taskOp.ScheduleDateTime.Value.Kind == DateTimeKind.Utc
+                            ? taskOp.ScheduleDateTime.Value
+                            : taskOp.ScheduleDateTime.Value.ToUniversalTime(),
+                        DateTimeKind.Utc)
+                    : null;
+                bool isRecurring = normalizedSchedule.HasValue
+                    && taskOp.IsRecurring
+                    && allowedRecurringIntervals.Contains(taskOp.RecurringInterval);
+                int recurringInterval = isRecurring ? taskOp.RecurringInterval : 0;
+
+                if (existingTask.ScheduleDateTime != normalizedSchedule)
+                {
+                    existingTask.LastRemindedScheduleAt = null;
+                }
+                existingTask.ScheduleDateTime = normalizedSchedule;
+                existingTask.IsRecurring = isRecurring;
+                existingTask.RecurringInterval = recurringInterval;
+
                 result.TasksEdited++;
             }
         }
@@ -350,11 +430,11 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
         // 5. Delete tasks
         foreach (var secOp in operations)
         {
-            foreach (var taskOp in secOp.Tasks.Where(t => t.TaskAction == AiAction.DELETE && t.TaskId.HasValue))
+            foreach (var taskOp in (secOp.Tasks ?? []).Where(t => t.TaskAction == AiAction.DELETE && t.TaskId.HasValue))
             {
                 var existingTask = await _context.Tasks
                     .FirstOrDefaultAsync(t => t.TaskId == taskOp.TaskId!.Value && t.ProjectId == projectId);
-                if (existingTask == null)
+                if (existingTask == null || _context.Entry(existingTask).State == EntityState.Deleted)
                 {
                     result.SkippedWarnings.Add($"Task '{taskOp.Title}' was already deleted.");
                     continue;
@@ -371,7 +451,7 @@ public class TaskRepository(ApplicationDbContext context) : ITaskRepository
             var existingSection = await _context.Sections
                 .Include(s => s.Tasks)
                 .FirstOrDefaultAsync(s => s.SectionId == secOp.SectionId!.Value && s.ProjectId == projectId);
-            if (existingSection == null)
+            if (existingSection == null || _context.Entry(existingSection).State == EntityState.Deleted)
             {
                 result.SkippedWarnings.Add($"Section '{secOp.SectionName}' was already deleted.");
                 continue;

@@ -10,10 +10,13 @@ namespace FlowForge.UI.Controllers;
 [Controller]
 [Route("[controller]")]
 [Authorize]
-public class AIController(IAIService aiService, UserManager<ApplicationUser> userManager) : Controller
+public class AIController(
+    IAIService aiService,
+    UserManager<ApplicationUser> userManager,
+    ILogger<AIController> logger) : Controller
 {
     [HttpPost("Preview")]
-    public async Task<IActionResult> Preview([FromBody] AiPreviewRequest request, CancellationToken ct)
+    public async Task<IActionResult> Preview([FromBody] AiPreviewRequest? request, CancellationToken ct)
     {
         var user = await userManager.GetUserAsync(User);
         if (user == null)
@@ -22,15 +25,18 @@ public class AIController(IAIService aiService, UserManager<ApplicationUser> use
         }
         if (request == null || request.ProjectId == Guid.Empty)
         {
+            logger.LogWarning("Invalid AI preview request from user {UserId}. ModelState errors: {Errors}",
+                user.Id,
+                string.Join("; ", ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage)));
             return BadRequest(new { error = "Invalid AI preview request." });
         }
 
-        var response = await aiService.PreviewAsync(request.ProjectId, user.Id, request.Prompt, ct);
+        var response = await aiService.PreviewAsync(request.ProjectId, user.Id, request.Prompt, request.History, ct);
         return Ok(response);
     }
 
     [HttpPost("Apply")]
-    public async Task<IActionResult> Apply([FromBody] AiApplyRequest request, CancellationToken ct)
+    public async Task<IActionResult> Apply([FromBody] AiApplyRequest? request, CancellationToken ct)
     {
         var user = await userManager.GetUserAsync(User);
         if (user == null)
@@ -39,6 +45,9 @@ public class AIController(IAIService aiService, UserManager<ApplicationUser> use
         }
         if (request == null || request.ProjectId == Guid.Empty)
         {
+            logger.LogWarning("Invalid AI apply request from user {UserId}. ModelState errors: {Errors}",
+                user.Id,
+                string.Join("; ", ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage)));
             return BadRequest(new { error = "Invalid AI apply request." });
         }
 

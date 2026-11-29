@@ -4,6 +4,7 @@ using FlowForge.Core.Enums;
 using FlowForge.Core.ServiceContracts;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -17,27 +18,39 @@ public class AIService(
     ITaskRepository taskRepository,
     IProjectService projectService,
     INotificationService notificationService,
-    IMemoryCache memoryCache) : IAIService
+    IMemoryCache memoryCache,
+    ILogger<AIService> logger) : IAIService
 {
     private const int MinPromptLength = 10;
     private const int MaxPromptLength = 3000;
+    private const int MaxHistoryMessages = 16;
+    private const int MaxHistoryMessageLength = 2500;
+    private const int MaxTotalHistoryChars = 12000;
     private const int MaxSectionsPerBatch = 25;
     private const int MaxTasksPerBatch = 150;
     private const int MaxSectionNameLength = 120;
     private const int MaxTaskTitleLength = 250;
+    private static readonly int[] AllowedRecurringIntervals = [1, 7, 14, 30];
     private static readonly TimeSpan CooldownWindow = TimeSpan.FromSeconds(5);
 
-    public async Task<AiPreviewResponse> PreviewAsync(Guid projectId, Guid userId, string prompt, CancellationToken ct = default)
+    public async Task<AiPreviewResponse> PreviewAsync(
+        Guid projectId,
+        Guid userId,
+        string prompt,
+        IReadOnlyList<AiChatMessageDto>? history = null,
+        CancellationToken ct = default)
     {
         var project = await projectService.GetProjectById(userId, projectId);
         ProjectAccessGuard.RequireManager(project, userId);
 
+        var sanitizedHistory = SanitizeHistory(history);
         var trimmedPrompt = (prompt ?? string.Empty).Trim();
-        if (trimmedPrompt.Length < MinPromptLength)
+        if (string.IsNullOrEmpty(trimmedPrompt) || (sanitizedHistory.Count == 0 && trimmedPrompt.Length < MinPromptLength))
         {
             return new AiPreviewResponse
             {
                 IsClarification = true,
+                SaveToHistory = false,
                 Reply = "Could you please provide at least 10 characters describing what you want to plan or update?"
             };
         }
@@ -60,6 +73,7 @@ public class AIService(
             return new AiPreviewResponse
             {
                 IsClarification = true,
+                SaveToHistory = false,
                 Reply = "OpenRouter API key is not configured."
             };
         }
@@ -67,73 +81,122 @@ public class AIService(
         var board = await taskRepository.GetProjectBoardAsync(projectId)
             ?? throw new KeyNotFoundException("Project not found.");
 
-        var existingBoardData = board.Sections.Select(sec => new
+        var existingBoardData = new
         {
-            sectionId = sec.SectionId,
-            sectionName = sec.SectionName,
-            tasks = board.Tasks
-                .Where(t => t.SectionId == sec.SectionId)
+            projectTitle = board.ProjectTitle,
+            currentUtcDateTime = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+            members = board.Members.Select(m => new
+            {
+                memberId = m.MemberId,
+                personName = m.PersonName,
+                role = m.Role
+            }),
+            sections = board.Sections.Select(sec => new
+            {
+                sectionId = sec.SectionId,
+                sectionName = sec.SectionName,
+                tasks = board.Tasks
+                    .Where(t => t.SectionId == sec.SectionId)
+                    .Select(t => new
+                    {
+                        taskId = t.TaskId,
+                        title = t.Title,
+                        description = t.Description,
+                        status = t.Status,
+                        assigneeId = t.AssigneeId,
+                        assigneeName = t.AssigneeName,
+                        scheduleDateTime = t.ScheduleDateTime?.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+                        isRecurring = t.IsRecurring,
+                        recurringInterval = t.RecurringInterval,
+                        order = t.Order
+                    })
+            }),
+            unsectionedTasks = board.Tasks
+                .Where(t => !t.SectionId.HasValue)
                 .Select(t => new
                 {
                     taskId = t.TaskId,
                     title = t.Title,
                     description = t.Description,
-                    status = t.Status
+                    status = t.Status,
+                    assigneeId = t.AssigneeId,
+                    assigneeName = t.AssigneeName,
+                    scheduleDateTime = t.ScheduleDateTime?.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+                    isRecurring = t.IsRecurring,
+                    recurringInterval = t.RecurringInterval,
+                    order = t.Order
                 })
-        });
+        };
 
         var existingJson = JsonSerializer.Serialize(existingBoardData);
-        var model = configuration["OpenRouter:Model"] ?? "z-ai/glm-5.2:free";
+        var configuredModel = configuration["OpenRouter:Model"];
+        var model = string.IsNullOrWhiteSpace(configuredModel) ? "openrouter/free" : configuredModel.Trim();
+
+        var messages = new List<object>
+        {
+            new
+            {
+                role = "system",
+                content = $$"""
+                You are FlowForge Assistant. Propose section and task changes for the project based on the conversation with the user and the existing project structure.
+
+                EXISTING PROJECT DATA (LIVE SOURCE OF TRUTH):
+                {{existingJson}}
+
+                RULES:
+                - Use the prior conversation messages for context (such as answers to clarifying questions or refinements to earlier unapplied proposals).
+                - Always rely on EXISTING PROJECT DATA for current sectionId, taskId, and memberId values; earlier proposals may not have been applied yet.
+                - When refining an unapplied proposal from earlier in the chat, return the complete updated list of proposed changes so the user can apply it directly.
+                - Leave unrelated existing sections and tasks untouched (omit them from the output).
+                - Only propose "Delete" when the user explicitly asks to clean up, replace, or remove existing sections or tasks.
+                - Only reuse existing sectionId / taskId values from EXISTING PROJECT DATA when proposing "Edit" or "Delete".
+                - For new sections use "sectionAction": "Create" with an empty/null "sectionId".
+                - For new tasks use "taskAction": "Create" with an empty/null "taskId".
+                - Tasks appear in the order you list them inside each section.
+                - "assigneeId": only use a valid memberId from EXISTING PROJECT DATA.members when the user asks to assign a task (or keep the existing assigneeId on "Edit"); otherwise use null.
+                - "scheduleDateTime": ISO-8601 UTC timestamp (e.g. "2026-11-26T09:00:00Z") calculated relative to currentUtcDateTime when the user mentions a due date, deadline, or schedule (or keep existing value on "Edit"); otherwise null.
+                - "isRecurring" and "recurringInterval": only set isRecurring=true when scheduleDateTime is non-null and the user asks for a recurring task. Allowed recurringInterval values are 1 (daily), 7 (weekly), 14 (bi-weekly), or 30 (monthly). Otherwise set isRecurring=false and recurringInterval=0.
+                - On "Edit", preserve the task's existing description, status, assigneeId, scheduleDateTime, isRecurring, and recurringInterval unless the user asks to change or clear them. To move an existing task to another section, include it as "Edit" under the target section.
+                - Keep sectionName under 120 chars and task title under 250 chars.
+
+                OUTPUT FORMAT (RAW JSON ONLY, NO MARKDOWN FENCES):
+                [
+                  {
+                    "sectionName": "string",
+                    "sectionId": "guid or null",
+                    "sectionAction": "Create" | "Edit" | "Delete",
+                    "tasks": [
+                      {
+                        "taskAction": "Create" | "Edit" | "Delete",
+                        "taskId": "guid or null",
+                        "title": "string",
+                        "description": "string",
+                        "status": "Pending" | "In_Progress" | "Completed",
+                        "assigneeId": "memberId guid or null",
+                        "scheduleDateTime": "ISO-8601 UTC string or null",
+                        "isRecurring": false,
+                        "recurringInterval": 0
+                      }
+                    ]
+                  }
+                ]
+
+                If the request cannot possibly be interpreted, reply with a single concise clarifying question in plain text.
+                """
+            }
+        };
+
+        foreach (var msg in sanitizedHistory)
+        {
+            messages.Add(new { role = msg.Role, content = msg.Content });
+        }
+
+        messages.Add(new { role = "user", content = trimmedPrompt });
 
         var requestBody = new
         {
             model,
-            messages = new[]
-            {
-                new
-                {
-                    role = "system",
-                    content = $$"""
-                    You are FlowForge Assistant. Propose section and task changes for the project based on the user's request and the existing project structure.
-
-                    EXISTING PROJECT DATA:
-                    {{existingJson}}
-
-                    RULES:
-                    - Leave unrelated existing sections and tasks untouched (omit them from the output).
-                    - Only propose "Delete" when the user explicitly asks to clean up, replace, or remove existing sections or tasks.
-                    - Only reuse existing sectionId / taskId values from EXISTING PROJECT DATA when proposing "Edit" or "Delete".
-                    - For new sections use "sectionAction": "Create" with an empty/null "sectionId".
-                    - For new tasks use "taskAction": "Create" with an empty/null "taskId".
-                    - Keep sectionName under 120 chars and task title under 250 chars.
-
-                    OUTPUT FORMAT (RAW JSON ONLY, NO MARKDOWN FENCES):
-                    [
-                      {
-                        "sectionName": "string",
-                        "sectionId": "guid or null",
-                        "sectionAction": "Create" | "Edit" | "Delete",
-                        "tasks": [
-                          {
-                            "taskAction": "Create" | "Edit" | "Delete",
-                            "taskId": "guid or null",
-                            "title": "string",
-                            "description": "string",
-                            "status": "Pending" | "In_Progress" | "Completed"
-                          }
-                        ]
-                      }
-                    ]
-
-                    If the request cannot possibly be interpreted, reply with a single concise clarifying question in plain text.
-                    """
-                },
-                new
-                {
-                    role = "user",
-                    content = trimmedPrompt
-                }
-            }
+            messages
         };
 
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions")
@@ -148,9 +211,22 @@ public class AIService(
         try
         {
             var response = await httpClient.SendAsync(httpRequest, ct);
-            response.EnsureSuccessStatusCode();
-
             var responseString = await response.Content.ReadAsStringAsync(ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogError(
+                    "OpenRouter API request failed with status {StatusCode} for model {Model}. Response: {ResponseBody}",
+                    (int)response.StatusCode,
+                    model,
+                    responseString);
+                return new AiPreviewResponse
+                {
+                    IsClarification = true,
+                    SaveToHistory = false,
+                    Reply = "Unable to reach the AI service right now. Please try again shortly."
+                };
+            }
+
             using var doc = JsonDocument.Parse(responseString);
             content = doc.RootElement
                 .GetProperty("choices")[0]
@@ -160,17 +236,21 @@ public class AIService(
         }
         catch (Exception ex) when (ex is TaskCanceledException or TimeoutException)
         {
+            logger.LogWarning(ex, "OpenRouter API request timed out for model {Model}.", model);
             return new AiPreviewResponse
             {
                 IsClarification = true,
+                SaveToHistory = false,
                 Reply = "The AI request timed out. Please try a shorter or more focused prompt."
             };
         }
-        catch
+        catch (Exception ex)
         {
+            logger.LogError(ex, "Unexpected error calling OpenRouter API for model {Model}.", model);
             return new AiPreviewResponse
             {
                 IsClarification = true,
+                SaveToHistory = false,
                 Reply = "Unable to reach the AI service right now. Please try again shortly."
             };
         }
@@ -208,6 +288,10 @@ public class AIService(
 
         var validSectionIds = board.Sections.Select(s => s.SectionId).ToHashSet();
         var validTaskIds = board.Tasks.Select(t => t.TaskId).ToHashSet();
+        var validMembers = board.Members
+            .Where(m => m.MemberId != Guid.Empty)
+            .GroupBy(m => m.MemberId)
+            .ToDictionary(g => g.Key, g => g.First().PersonName);
         var sanitizedSections = new List<AiSectionOperationDto>();
         int tempCounter = 0;
 
@@ -277,13 +361,29 @@ public class AIService(
                         ? st
                         : ProjectTaskStatus.Pending;
 
+                    Guid? parsedAssigneeId = Guid.TryParse(rawTask.AssigneeId, out var aid) && validMembers.ContainsKey(aid)
+                        ? aid
+                        : null;
+                    string? assigneeName = parsedAssigneeId.HasValue ? validMembers[parsedAssigneeId.Value] : null;
+
+                    DateTime? parsedSchedule = TryParseUtcDateTime(rawTask.ScheduleDateTime);
+                    bool isRecurring = parsedSchedule.HasValue
+                        && rawTask.IsRecurring
+                        && AllowedRecurringIntervals.Contains(rawTask.RecurringInterval);
+                    int recurringInterval = isRecurring ? rawTask.RecurringInterval : 0;
+
                     secOp.Tasks.Add(new AiTaskOperationDto
                     {
                         TaskAction = rawTask.TaskAction,
                         TaskId = rawTask.TaskAction == AiAction.CREATE ? null : parsedTaskId,
                         Title = title,
                         Description = rawTask.Description?.Trim(),
-                        Status = parsedStatus
+                        Status = parsedStatus,
+                        AssigneeId = parsedAssigneeId,
+                        AssigneeName = assigneeName,
+                        ScheduleDateTime = parsedSchedule,
+                        IsRecurring = isRecurring,
+                        RecurringInterval = recurringInterval
                     });
                 }
             }
@@ -355,6 +455,29 @@ public class AIService(
                     {
                         throw new ArgumentException($"Task title must be between 1 and {MaxTaskTitleLength} characters.");
                     }
+
+                    if (taskOp.ScheduleDateTime.HasValue)
+                    {
+                        var dt = taskOp.ScheduleDateTime.Value;
+                        taskOp.ScheduleDateTime = dt.Kind == DateTimeKind.Utc
+                            ? dt
+                            : dt.Kind == DateTimeKind.Local
+                                ? dt.ToUniversalTime()
+                                : DateTime.SpecifyKind(dt, DateTimeKind.Utc);
+                    }
+
+                    if (taskOp.IsRecurring)
+                    {
+                        if (!taskOp.ScheduleDateTime.HasValue || !AllowedRecurringIntervals.Contains(taskOp.RecurringInterval))
+                        {
+                            taskOp.IsRecurring = false;
+                            taskOp.RecurringInterval = 0;
+                        }
+                    }
+                    else
+                    {
+                        taskOp.RecurringInterval = 0;
+                    }
                 }
                 taskOp.Title = trimmedTitle;
             }
@@ -363,6 +486,66 @@ public class AIService(
         var result = await taskRepository.ApplyAiBatchAsync(projectId, userId, operations);
         await notificationService.NotifyBoardChanged(projectId);
         return result;
+    }
+
+    private static List<AiChatMessageDto> SanitizeHistory(IReadOnlyList<AiChatMessageDto>? history)
+    {
+        if (history == null || history.Count == 0)
+        {
+            return [];
+        }
+
+        var cleaned = new List<AiChatMessageDto>();
+        foreach (var item in history)
+        {
+            if (item == null) continue;
+            var role = (item.Role ?? string.Empty).Trim().ToLowerInvariant();
+            if (role is not ("user" or "assistant")) continue;
+
+            var content = (item.Content ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(content)) continue;
+
+            if (content.Length > MaxHistoryMessageLength)
+            {
+                content = content[..MaxHistoryMessageLength];
+            }
+
+            cleaned.Add(new AiChatMessageDto { Role = role, Content = content });
+        }
+
+        if (cleaned.Count == 0)
+        {
+            return [];
+        }
+
+        // Keep the most recent turns within both message count and total character budgets.
+        var bounded = new List<AiChatMessageDto>();
+        int totalChars = 0;
+        for (int i = cleaned.Count - 1; i >= 0 && bounded.Count < MaxHistoryMessages; i--)
+        {
+            var msg = cleaned[i];
+            if (bounded.Count > 0 && totalChars + msg.Content.Length > MaxTotalHistoryChars)
+            {
+                break;
+            }
+            bounded.Add(msg);
+            totalChars += msg.Content.Length;
+        }
+
+        bounded.Reverse();
+        return bounded;
+    }
+
+    private static DateTime? TryParseUtcDateTime(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        if (DateTimeOffset.TryParse(raw.Trim(), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                out var dto))
+        {
+            return DateTime.SpecifyKind(dto.UtcDateTime, DateTimeKind.Utc);
+        }
+        return null;
     }
 
     public static string StripMarkdownFences(string? raw)

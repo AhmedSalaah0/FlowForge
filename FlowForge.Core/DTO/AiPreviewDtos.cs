@@ -2,15 +2,23 @@ using FlowForge.Core.Enums;
 
 namespace FlowForge.Core.DTO;
 
+public class AiChatMessageDto
+{
+    public string Role { get; set; } = string.Empty;
+    public string Content { get; set; } = string.Empty;
+}
+
 public class AiPreviewRequest
 {
     public Guid ProjectId { get; set; }
     public string Prompt { get; set; } = string.Empty;
+    public List<AiChatMessageDto>? History { get; set; }
 }
 
 public class AiPreviewResponse
 {
     public bool IsClarification { get; set; }
+    public bool SaveToHistory { get; set; } = true;
     public string? Reply { get; set; }
     public List<AiSectionOperationDto> Sections { get; set; } = [];
 }
@@ -32,6 +40,11 @@ public class AiTaskOperationDto
     public string Title { get; set; } = string.Empty;
     public string? Description { get; set; }
     public ProjectTaskStatus Status { get; set; } = ProjectTaskStatus.Pending;
+    public Guid? AssigneeId { get; set; }
+    public string? AssigneeName { get; set; }
+    public DateTime? ScheduleDateTime { get; set; }
+    public bool IsRecurring { get; set; }
+    public int RecurringInterval { get; set; }
 }
 
 public class AiApplyRequest
