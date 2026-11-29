@@ -18,6 +18,7 @@ public sealed class ScheduledTaskHostedService(
     ILogger<ScheduledTaskHostedService> logger) : BackgroundService
 {
     private const int BatchLimit = 100;
+    private const int MaxBatchesPerTick = 5;
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(60);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -26,9 +27,16 @@ public sealed class ScheduledTaskHostedService(
         await RunTickSafeAsync(stoppingToken);
 
         using var timer = new PeriodicTimer(PollInterval);
-        while (!stoppingToken.IsCancellationRequested && await timer.WaitForNextTickAsync(stoppingToken))
+        try
         {
-            await RunTickSafeAsync(stoppingToken);
+            while (!stoppingToken.IsCancellationRequested && await timer.WaitForNextTickAsync(stoppingToken))
+            {
+                await RunTickSafeAsync(stoppingToken);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Normal shutdown
         }
     }
 
@@ -55,105 +63,126 @@ public sealed class ScheduledTaskHostedService(
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 
-        var candidates = await db.Tasks
-            .AsNoTracking()
-            .Where(t =>
-                t.ScheduleDateTime != null &&
-                t.ScheduleDateTime <= utcNow &&
-                (t.LastRemindedScheduleAt == null || t.LastRemindedScheduleAt != t.ScheduleDateTime) &&
-                t.Status != ProjectTaskStatus.Completed)
-            .OrderBy(t => t.ScheduleDateTime)
-            .Take(BatchLimit)
-            .Select(t => new
-            {
-                t.TaskId,
-                t.Title,
-                t.ProjectId,
-                ProjectTitle = t.Project != null ? t.Project.ProjectTitle : "Project",
-                ProjectCreatorId = t.Project != null ? t.Project.CreatedById : Guid.Empty,
-                t.AssigneeId,
-                DueAt = t.ScheduleDateTime!.Value,
-                t.IsRecurring,
-                t.RecurringInterval
-            })
-            .ToListAsync(ct);
+        var attemptedTaskIds = new HashSet<Guid>();
 
-        foreach (var candidate in candidates)
+        for (int batch = 0; batch < MaxBatchesPerTick && !ct.IsCancellationRequested; batch++)
         {
-            if (ct.IsCancellationRequested) break;
-            if (candidate.ProjectCreatorId == Guid.Empty) continue;
+            var candidates = await db.Tasks
+                .AsNoTracking()
+                .Where(t =>
+                    !attemptedTaskIds.Contains(t.TaskId) &&
+                    t.ScheduleDateTime != null &&
+                    t.ScheduleDateTime <= utcNow &&
+                    (t.LastRemindedScheduleAt == null || t.LastRemindedScheduleAt != t.ScheduleDateTime) &&
+                    t.Status != ProjectTaskStatus.Completed)
+                .OrderBy(t => t.ScheduleDateTime)
+                .Take(BatchLimit)
+                .Select(t => new
+                {
+                    t.TaskId,
+                    t.Title,
+                    t.ProjectId,
+                    ProjectTitle = t.Project != null ? t.Project.ProjectTitle : "Project",
+                    ProjectCreatorId = t.Project != null ? t.Project.CreatedById : Guid.Empty,
+                    t.AssigneeId,
+                    DueAt = t.ScheduleDateTime!.Value,
+                    t.IsRecurring,
+                    t.RecurringInterval
+                })
+                .ToListAsync(ct);
 
-            try
+            if (candidates.Count == 0)
             {
-                var dueAt = DateTime.SpecifyKind(candidate.DueAt, DateTimeKind.Utc);
-                var nextSchedule = (candidate.IsRecurring && candidate.RecurringInterval > 0)
-                    ? ReminderCalculator.ComputeNextOccurrenceUtc(dueAt, candidate.RecurringInterval, utcNow)
-                    : dueAt;
+                break;
+            }
 
-                await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-
-                int claimed = await db.Tasks
-                    .Where(t =>
-                        t.TaskId == candidate.TaskId &&
-                        t.ScheduleDateTime == dueAt &&
-                        (t.LastRemindedScheduleAt == null || t.LastRemindedScheduleAt != dueAt) &&
-                        t.Status != ProjectTaskStatus.Completed)
-                    .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(t => t.LastRemindedScheduleAt, dueAt)
-                        .SetProperty(t => t.ScheduleDateTime, nextSchedule), ct);
-
-                if (claimed == 0)
-                {
-                    await tx.RollbackAsync(ct);
-                    continue;
-                }
-
-                var receiverId = ReminderCalculator.ResolveRecipientId(candidate.AssigneeId, candidate.ProjectCreatorId);
-                var notification = new Notification
-                {
-                    NotificationId = Guid.NewGuid(),
-                    NotificationType = NotificationType.REMINDER,
-                    ReceiverId = receiverId,
-                    SenderId = null,
-                    ProjectId = candidate.ProjectId,
-                    CreatedAt = utcNow,
-                    IsRead = false,
-                    Message = $"Reminder: '{candidate.Title}' in {candidate.ProjectTitle} is due."
-                };
-
-                db.Notifications.Add(notification);
-                await db.SaveChangesAsync(ct);
-                await tx.CommitAsync(ct);
+            foreach (var candidate in candidates)
+            {
+                if (ct.IsCancellationRequested) break;
+                attemptedTaskIds.Add(candidate.TaskId);
+                if (candidate.ProjectCreatorId == Guid.Empty) continue;
 
                 try
                 {
-                    await hubContext.Clients.User(receiverId.ToString())
-                        .SendAsync("ReceiveNotification", new
-                        {
-                            notification.NotificationId,
-                            notification.Message,
-                            notification.SenderId,
-                            notification.ReceiverId,
-                            notification.ProjectId,
-                            notification.NotificationType,
-                            notification.IsRead,
-                            CreatedAt = DateTime.SpecifyKind(notification.CreatedAt, DateTimeKind.Utc).ToString("O")
-                        }, ct);
+                    var dueAt = DateTime.SpecifyKind(candidate.DueAt, DateTimeKind.Utc);
+                    var nextSchedule = (candidate.IsRecurring && candidate.RecurringInterval > 0)
+                        ? ReminderCalculator.ComputeNextOccurrenceUtc(dueAt, candidate.RecurringInterval, utcNow)
+                        : dueAt;
 
-                    if (nextSchedule != dueAt)
+                    await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+
+                    int claimed = await db.Tasks
+                        .Where(t =>
+                            t.TaskId == candidate.TaskId &&
+                            t.ScheduleDateTime == dueAt &&
+                            (t.LastRemindedScheduleAt == null || t.LastRemindedScheduleAt != dueAt) &&
+                            t.Status != ProjectTaskStatus.Completed)
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(t => t.LastRemindedScheduleAt, dueAt)
+                            .SetProperty(t => t.ScheduleDateTime, nextSchedule), ct);
+
+                    if (claimed == 0)
                     {
-                        await hubContext.Clients.Group($"project-{candidate.ProjectId}")
-                            .SendAsync("BoardChanged", new { projectId = candidate.ProjectId }, ct);
+                        await tx.RollbackAsync(CancellationToken.None);
+                        continue;
+                    }
+
+                    var receiverId = ReminderCalculator.ResolveRecipientId(candidate.AssigneeId, candidate.ProjectCreatorId);
+                    var notification = new Notification
+                    {
+                        NotificationId = Guid.NewGuid(),
+                        NotificationType = NotificationType.REMINDER,
+                        ReceiverId = receiverId,
+                        SenderId = null,
+                        ProjectId = candidate.ProjectId,
+                        CreatedAt = utcNow,
+                        IsRead = false,
+                        Message = $"Reminder: '{candidate.Title}' in {candidate.ProjectTitle} is due."
+                    };
+
+                    db.Notifications.Add(notification);
+                    await db.SaveChangesAsync(ct);
+                    await tx.CommitAsync(ct);
+
+                    try
+                    {
+                        await hubContext.Clients.User(receiverId.ToString())
+                            .SendAsync("ReceiveNotification", new
+                            {
+                                notification.NotificationId,
+                                notification.Message,
+                                notification.SenderId,
+                                notification.ReceiverId,
+                                notification.ProjectId,
+                                notification.NotificationType,
+                                notification.IsRead,
+                                CreatedAt = DateTime.SpecifyKind(notification.CreatedAt, DateTimeKind.Utc).ToString("O")
+                            }, ct);
+
+                        if (nextSchedule != dueAt)
+                        {
+                            await hubContext.Clients.Group($"project-{candidate.ProjectId}")
+                                .SendAsync("BoardChanged", new { projectId = candidate.ProjectId }, ct);
+                        }
+                    }
+                    catch (Exception signalEx)
+                    {
+                        logger.LogWarning(signalEx, "Failed to push SignalR reminder for task {TaskId}.", candidate.TaskId);
                     }
                 }
-                catch (Exception signalEx)
+                catch (Exception ex)
                 {
-                    logger.LogWarning(signalEx, "Failed to push SignalR reminder for task {TaskId}.", candidate.TaskId);
+                    logger.LogError(ex, "Failed processing scheduled reminder for task {TaskId}.", candidate.TaskId);
+                }
+                finally
+                {
+                    db.ChangeTracker.Clear();
                 }
             }
-            catch (Exception ex)
+
+            if (candidates.Count < BatchLimit)
             {
-                logger.LogError(ex, "Failed processing scheduled reminder for task {TaskId}.", candidate.TaskId);
+                break;
             }
         }
     }

@@ -18,7 +18,7 @@ namespace FlowForge.Infrastructure.Migrations
                 nullable: true);
 
             migrationBuilder.Sql(
-                "UPDATE [ProjectTasks] SET [LastRemindedScheduleAt] = [ScheduleDateTime] WHERE [ScheduleDateTime] IS NOT NULL AND [ScheduleDateTime] <= SYSUTCDATETIME();");
+                "UPDATE [ProjectTasks] SET [LastRemindedScheduleAt] = [ScheduleDateTime] WHERE [ScheduleDateTime] IS NOT NULL AND [ScheduleDateTime] <= SYSUTCDATETIME() AND ([IsRecurring] = 0 OR [RecurringInterval] <= 0);");
         }
 
         /// <inheritdoc />

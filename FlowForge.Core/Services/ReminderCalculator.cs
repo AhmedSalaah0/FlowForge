@@ -5,22 +5,22 @@ namespace FlowForge.Core.Services;
 
 public static class ReminderCalculator
 {
+    private static DateTime NormalizeToUtc(DateTime v) =>
+        v.Kind == DateTimeKind.Local ? v.ToUniversalTime() : DateTime.SpecifyKind(v, DateTimeKind.Utc);
+
     public static bool IsDue(ProjectTask task, DateTime utcNow)
     {
         if (task.Status == ProjectTaskStatus.Completed) return false;
         if (!task.ScheduleDateTime.HasValue) return false;
 
-        var scheduledUtc = task.ScheduleDateTime.Value.Kind == DateTimeKind.Utc
-            ? task.ScheduleDateTime.Value
-            : DateTime.SpecifyKind(task.ScheduleDateTime.Value, DateTimeKind.Utc);
+        var normalizedNow = NormalizeToUtc(utcNow);
+        var scheduledUtc = NormalizeToUtc(task.ScheduleDateTime.Value);
 
-        if (scheduledUtc > utcNow) return false;
+        if (scheduledUtc > normalizedNow) return false;
 
         if (task.LastRemindedScheduleAt.HasValue)
         {
-            var lastUtc = task.LastRemindedScheduleAt.Value.Kind == DateTimeKind.Utc
-                ? task.LastRemindedScheduleAt.Value
-                : DateTime.SpecifyKind(task.LastRemindedScheduleAt.Value, DateTimeKind.Utc);
+            var lastUtc = NormalizeToUtc(task.LastRemindedScheduleAt.Value);
             if (lastUtc == scheduledUtc) return false;
         }
 
@@ -29,19 +29,17 @@ public static class ReminderCalculator
 
     public static DateTime ComputeNextOccurrenceUtc(DateTime scheduledUtc, int intervalDays, DateTime utcNow)
     {
+        var normalizedScheduled = NormalizeToUtc(scheduledUtc);
         if (intervalDays <= 0)
         {
-            return scheduledUtc;
+            return normalizedScheduled;
         }
 
-        var normalizedScheduled = scheduledUtc.Kind == DateTimeKind.Utc
-            ? scheduledUtc
-            : DateTime.SpecifyKind(scheduledUtc, DateTimeKind.Utc);
-
-        var elapsedDays = Math.Max(0d, (utcNow - normalizedScheduled).TotalDays);
+        var normalizedNow = NormalizeToUtc(utcNow);
+        var elapsedDays = Math.Max(0d, (normalizedNow - normalizedScheduled).TotalDays);
         var steps = Math.Max(1L, (long)Math.Floor(elapsedDays / intervalDays) + 1L);
         var next = normalizedScheduled.AddDays(steps * intervalDays);
-        if (next <= utcNow)
+        if (next <= normalizedNow)
         {
             next = next.AddDays(intervalDays);
         }
