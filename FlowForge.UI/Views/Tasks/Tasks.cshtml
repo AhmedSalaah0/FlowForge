@@ -106,10 +106,14 @@
                         @s.SectionName
                     </h5>
 
-                    <a asp-controller="Sections" asp-action="DeleteSection" asp-route-sectionId="@s.SectionId" asp-route-projectId="@s.ProjectId"
-                       class="btn btn-sm btn-outline-danger border-0" title="Delete Section">
-                        <i class="fas fa-trash-alt"></i>
-                    </a>
+                    <form asp-controller="Sections" asp-action="DeleteSection" method="post" class="m-0">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="sectionId" value="@s.SectionId" />
+                        <input type="hidden" name="projectId" value="@s.ProjectId" />
+                        <button type="submit" class="btn btn-sm btn-outline-danger border-0" title="Delete Section">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                    </form>
                 </div>
 
                 <div class="task-list" id="section-@s.SectionId" data-section-id="@s.SectionId" data-project-id="@s.ProjectId">
@@ -160,11 +164,14 @@
                                         </a>
                                     </li>
                                     <li>
-                                        <a class="dropdown-item text-danger"
-                                           asp-controller="Tasks" asp-action="DeleteTask"
-                                           asp-route-projectId="@task.ProjectId" asp-route-taskId="@task.TaskId">
-                                            <i class="fas fa-trash-alt me-2"></i> Delete Task
-                                        </a>
+                                        <form asp-controller="Tasks" asp-action="DeleteTask" method="post" class="m-0">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="projectId" value="@task.ProjectId" />
+                                            <input type="hidden" name="taskId" value="@task.TaskId" />
+                                            <button type="submit" class="dropdown-item text-danger">
+                                                <i class="fas fa-trash-alt me-2"></i> Delete Task
+                                            </button>
+                                        </form>
                                     </li>
                                 </ul>
                             </div>
@@ -217,7 +224,7 @@
                                             data-bs-toggle="dropdown"
                                             aria-expanded="false"
                                             style="font-size: 0.8rem;">
-                                        <span id="Assignee-span-@task.TaskId">@(task.Assignee?.PersonName ?? "Unassigned")</span>
+                                        <span id="Assignee-span-@task.TaskId">@(task.Assignee?.Member?.PersonName ?? "Unassigned")</span>
                                         <i class="fas fa-user ms-1 small" aria-hidden="true"></i>
                                     </button>
 
@@ -226,7 +233,7 @@
                                         {
                                             <li>
                                                 <button type="button"
-                                                        class="dropdown-item d-flex align-items-center gap-2 assignee-option @(task.Assignee?.Id == person.MemberId ? "active" : "")"
+                                                        class="dropdown-item d-flex align-items-center gap-2 assignee-option @(task.Assignee?.MemberId == person.MemberId ? "active" : "")"
                                                         data-task-id="@task.TaskId"
                                                         data-project-id = "@task.ProjectId"
                                                         data-assignee-id="@person.MemberId"

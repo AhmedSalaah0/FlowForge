@@ -31,6 +31,8 @@ artifacts/
 
 # Logs
 *.log
+App_Data/
+build_log*.txt
 
 # NPM packages
 node_modules/

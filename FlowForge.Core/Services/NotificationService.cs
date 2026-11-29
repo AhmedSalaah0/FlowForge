@@ -57,11 +57,24 @@ namespace FlowForge.Core.Services
             return result;
         }
 
-        public async Task<bool> DeleteNotification(Guid notificationId)
+        public async Task<bool> DeleteNotification(Guid notificationId, Guid userId)
         {
             if (notificationId == Guid.Empty)
             {
                 throw new ArgumentException("Notification ID cannot be empty.", nameof(notificationId));
+            }
+            if (userId == Guid.Empty)
+            {
+                throw new ArgumentException("User ID cannot be empty.", nameof(userId));
+            }
+            var notification = await _notificationRepository.GetNotificationById(notificationId);
+            if (notification == null)
+            {
+                return false;
+            }
+            if (notification.ReceiverId != userId)
+            {
+                throw new UnauthorizedAccessException("You are not authorized to delete this notification.");
             }
             var result = await _notificationRepository.DeleteNotification(notificationId);
             return result;
@@ -76,16 +89,24 @@ namespace FlowForge.Core.Services
             return result;
         }
 
-        public async Task<bool> MarkNotificationAsRead(Guid notificationId)
+        public async Task<bool> MarkNotificationAsRead(Guid notificationId, Guid userId)
         {
             if (notificationId == Guid.Empty)
             {
                 throw new ArgumentException("Notification ID cannot be empty.", nameof(notificationId));
             }
+            if (userId == Guid.Empty)
+            {
+                throw new ArgumentException("User ID cannot be empty.", nameof(userId));
+            }
             var notification = await _notificationRepository.GetNotificationById(notificationId);
             if (notification == null)
             {
                 throw new ArgumentException("Notification not found.", nameof(notificationId));
+            }
+            if (notification.ReceiverId != userId)
+            {
+                throw new UnauthorizedAccessException("You are not authorized to modify this notification.");
             }
             var result = await _notificationRepository.MarkNotificationAsRead(notification);
             return result;

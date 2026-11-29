@@ -13,6 +13,7 @@ namespace FlowForge.Core.ServiceContracts
         Task<ProjectMember> GetProjectMember(Guid? projectId, Guid memberId);
         Task<bool> AddProjectMember(ProjectMemberAddRequest projectMemberAddRequest);
         Task<bool> DeleteProject(Guid userId, Guid projectId);
+        Task<bool> LeaveProject(Guid userId, Guid projectId);
         Task<ProjectResponse> ChangeVisibility(ChangeVisibilityRequest changeVisibilityRequest);
     }
 }

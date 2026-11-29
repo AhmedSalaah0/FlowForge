@@ -404,9 +404,14 @@ function createTaskCard(task) {
                                 </a>
                             </li>
                             <li>
-                                <a class="dropdown-item text-danger" href="/Tasks/DeleteTask?projectId=${task.projectId}&taskId=${task.taskId}">
-                                    <i class="fas fa-trash-alt me-2"></i> Delete Task
-                                </a>
+                                <form action="/Tasks/delete" method="post" class="m-0">
+                                    <input type="hidden" name="__RequestVerificationToken" value="${document.querySelector('#antiforgeryForm input[name="__RequestVerificationToken"]')?.value || ''}" />
+                                    <input type="hidden" name="projectId" value="${task.projectId}" />
+                                    <input type="hidden" name="taskId" value="${task.taskId}" />
+                                    <button type="submit" class="dropdown-item text-danger">
+                                        <i class="fas fa-trash-alt me-2"></i> Delete Task
+                                    </button>
+                                </form>
                             </li>
                         </ul>
                     </div>

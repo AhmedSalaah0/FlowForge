@@ -18,8 +18,7 @@ namespace FlowForge.ServiceTests
         private readonly IProjectMemberService projectMemberService;
         private readonly Mock<IProjectMemberRepository> projectMemberRepository;
         private readonly Mock<IProjectRepository> projectRepository;
-        private readonly Mock<NotificationService> notificationService;
-        private readonly Mock<INotificationRepository> notificationRepository;
+        private readonly Mock<INotificationService> notificationService;
 
         private readonly Mock<IHubContext<NotificationHub>> hubContextMock;
         private readonly Mock<IClientProxy> clientProxyMock;
@@ -38,14 +37,15 @@ namespace FlowForge.ServiceTests
             hubContextMock.Setup(c => c.Clients).Returns(hubClientsMock.Object);
             hubContextMock.Setup(c => c.Groups).Returns(groupManagerMock.Object);
 
-
-            notificationRepository = new Mock<INotificationRepository>();
             projectRepository = new Mock<IProjectRepository>();
             projectMemberRepository = new Mock<IProjectMemberRepository>();
-            notificationService = new Mock<NotificationService>();
+            notificationService = new Mock<INotificationService>();
 
             projectMemberService = new ProjectMemberService(projectRepository.Object, projectMemberRepository.Object, notificationService.Object, hubContextMock.Object);
             _fixure = new Fixture();
+            _fixure.Behaviors.OfType<ThrowingRecursionBehavior>().ToList()
+                .ForEach(b => _fixure.Behaviors.Remove(b));
+            _fixure.Behaviors.Add(new OmitOnRecursionBehavior());
         }
         [Fact]
         public async Task SendJoinRequest_NullRequest_ThrowArgumentNullException()
@@ -69,24 +69,39 @@ namespace FlowForge.ServiceTests
         [Fact]
         public async Task SendJoinRequest_AlreadyExist_ReturnFalse()
         {
-            ProjectMember member = _fixure.Create<ProjectMember>();
+            var creatorId = Guid.NewGuid();
+            var project = _fixure.Build<Project>().With(p => p.CreatedById, creatorId).With(p => p.ProjectMembers, []).Create();
+            ProjectMember creator = new()
+            {
+                ProjectId = project.ProjectId,
+                MemberId = creatorId,
+                MemberRole = ProjectRole.Creator,
+                MembershipStatus = MembershipStatus.ACCEPTED
+            };
+            ProjectMember member = _fixure.Build<ProjectMember>()
+                .With(m => m.ProjectId, project.ProjectId)
+                .With(m => m.MemberRole, ProjectRole.Member)
+                .With(m => m.MembershipStatus, MembershipStatus.ACCEPTED)
+                .Create();
+
+            projectRepository.Setup(m => m.GetProjectById(project.ProjectId))
+                .ReturnsAsync(project);
 
             projectRepository.Setup(m => m.GetProjectMembers(member.ProjectId))
-                .ReturnsAsync([member]);
+                .ReturnsAsync([creator, member]);
 
-            notificationRepository.Setup(n => n.SendNotification(It.IsAny<Notification>()))
+            notificationService.Setup(n => n.SendNotification(It.IsAny<Notification>()))
                 .ReturnsAsync(true);
 
             var act = async () => await projectMemberService.SendJoinRequest(new ProjectJoinRequest
             {
                 ProjectId = member.ProjectId,
                 AddedUserId = member.MemberId ?? Guid.Empty,
-                AddingUserId = Guid.NewGuid(),
-                MemberRole = member.MemberRole
+                AddingUserId = creatorId,
+                MemberRole = ProjectRole.Member
             });
 
             var result = await act();
-
 
             result.Should().BeFalse();
         }
@@ -94,20 +109,27 @@ namespace FlowForge.ServiceTests
         [Fact]
         public async Task SendJoinRequest_ValidInput_ReturnTrue()
         {
-            var projectJoinRequest = _fixure.Create<ProjectJoinRequest>();
+            var project = _fixure.Build<Project>().With(p => p.ProjectMembers, []).Create();
+            var projectJoinRequest = _fixure.Build<ProjectJoinRequest>()
+                .With(r => r.ProjectId, project.ProjectId)
+                .With(r => r.MemberRole, ProjectRole.Member)
+                .Create();
 
-            ProjectMember member = new ProjectMember()
+            ProjectMember existingCreator = new ProjectMember()
             {
-                MemberId = projectJoinRequest.AddedUserId,
+                MemberId = projectJoinRequest.AddingUserId,
                 ProjectId = projectJoinRequest.ProjectId,
-                MemberRole = projectJoinRequest.MemberRole,
-                MembershipStatus = MembershipStatus.PENDING
+                MemberRole = ProjectRole.Creator,
+                MembershipStatus = MembershipStatus.ACCEPTED
             };
-            
-            projectRepository.Setup(m => m.GetProjectMembers(member.ProjectId))
-                .ReturnsAsync([member]);
 
-            notificationRepository.Setup(n => n.SendNotification(It.IsAny<Notification>()))
+            projectRepository.Setup(m => m.GetProjectById(project.ProjectId))
+                .ReturnsAsync(project);
+
+            projectRepository.Setup(m => m.GetProjectMembers(project.ProjectId))
+                .ReturnsAsync([existingCreator]);
+
+            notificationService.Setup(n => n.SendNotification(It.IsAny<Notification>()))
                 .ReturnsAsync(true);
 
             var act = async () => await projectMemberService.SendJoinRequest(projectJoinRequest);

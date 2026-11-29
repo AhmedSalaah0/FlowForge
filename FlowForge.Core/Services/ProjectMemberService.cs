@@ -20,82 +20,146 @@ namespace FlowForge.Core.Services
             {
                 throw new ArgumentException("Invalid Project.");
             }
-            var projectMembers = (await projectRepository.GetProjectMembers(projectJoinRequest.ProjectId));
-
-            bool memberExist = projectMembers.Any(pm => pm.MemberId == projectJoinRequest.AddedUserId);
-
-            if (!memberExist)
+            if (projectJoinRequest.MemberRole == ProjectRole.Creator)
             {
+                throw new UnauthorizedAccessException("Cannot invite a user with the Creator role.");
+            }
 
-                var existingProject = projectMembers.FirstOrDefault(p => p.ProjectId == projectJoinRequest.ProjectId).Project;
+            var existingProject = await projectRepository.GetProjectById(projectJoinRequest.ProjectId);
+            if (existingProject == null)
+            {
+                throw new ArgumentException("Project not found.");
+            }
+
+            var projectMembers = await projectRepository.GetProjectMembers(projectJoinRequest.ProjectId);
+            var inviter = ProjectAccessGuard.GetAcceptedMember(projectMembers, projectJoinRequest.AddingUserId)
+                ?? throw new UnauthorizedAccessException("Only accepted project creators or moderators can send invitations.");
+
+            if (inviter.MemberRole == ProjectRole.Member)
+            {
+                throw new UnauthorizedAccessException("Members cannot invite other users.");
+            }
+            if (inviter.MemberRole == ProjectRole.Moderator && projectJoinRequest.MemberRole != ProjectRole.Member)
+            {
+                throw new UnauthorizedAccessException("Moderators can only invite users with the Member role.");
+            }
+
+            var existingMember = projectMembers.FirstOrDefault(pm => pm.MemberId == projectJoinRequest.AddedUserId);
+
+            if (existingMember != null)
+            {
+                if (existingMember.MembershipStatus != MembershipStatus.REJECTED)
+                {
+                    return false;
+                }
+
+                existingMember.MembershipStatus = MembershipStatus.PENDING;
+                existingMember.MemberRole = projectJoinRequest.MemberRole;
+                await projectMemberRepository.UpdateProjectMember(existingMember);
+            }
+            else
+            {
                 var projectMember = new ProjectMember
                 {
                     MemberId = projectJoinRequest.AddedUserId,
                     MemberRole = projectJoinRequest.MemberRole,
                     ProjectId = projectJoinRequest.ProjectId,
-                    Project = existingProject,
-                    Member = projectJoinRequest.AddedUser
-                };
-
-                var notification = new Notification
-                {
-                    NotificationId = Guid.NewGuid(),
-                    SenderId = projectJoinRequest.AddedUserId,
-                    ReceiverId = projectJoinRequest.AddingUserId,
-                    ProjectId = projectJoinRequest.ProjectId,
-                    Project = existingProject,
-                    Message = $"You have been added to the project {existingProject.ProjectTitle}.",
-                    NotificationType = NotificationType.JOIN_REQUEST,
-                    Sender = projectJoinRequest.AddingUser,
-                    Receiver = projectJoinRequest.AddedUser,
+                    MembershipStatus = MembershipStatus.PENDING
                 };
                 await projectMemberRepository.AddProjectMember(projectMember);
-                bool result = await notificationService.SendNotification(notification);
-                return result;
             }
-            return false;
+
+            var notification = new Notification
+            {
+                NotificationId = Guid.NewGuid(),
+                SenderId = projectJoinRequest.AddingUserId,
+                ReceiverId = projectJoinRequest.AddedUserId,
+                ProjectId = projectJoinRequest.ProjectId,
+                Message = $"You have been invited to join the project {existingProject.ProjectTitle}.",
+                NotificationType = NotificationType.JOIN_REQUEST
+            };
+
+            return await notificationService.SendNotification(notification);
         }
         public async Task<bool> RemoveProjectMember(Guid projectId, Guid memberId, Guid userId)
         {
-            if (projectId == Guid.Empty || memberId == Guid.Empty ||userId == Guid.Empty)
+            if (projectId == Guid.Empty || memberId == Guid.Empty || userId == Guid.Empty)
             {
                 throw new ArgumentException("Invalid Remove Attempts");
             }
             var projectMembers = await projectRepository.GetProjectMembers(projectId);
 
-            var memberToRemove = projectMembers.FirstOrDefault(pm => pm.MemberId == memberId && pm.ProjectId == projectId) ?? throw new ArgumentException("Member not found in the project.");
-            
-            if (projectMembers.Any(pm => pm.MemberId == userId && pm.ProjectId == projectId && pm.MemberRole == ProjectRole.Member) && userId != memberId)
-            {
-                throw new UnauthorizedAccessException("Only admin and moderator can remove members from the project.");
-            }
+            var memberToRemove = projectMembers.FirstOrDefault(pm => pm.MemberId == memberId && pm.ProjectId == projectId)
+                ?? throw new ArgumentException("Member not found in the project.");
 
-            if (memberToRemove.MemberRole == ProjectRole.Creator && userId != memberToRemove.MemberId)
+            if (memberToRemove.MemberRole == ProjectRole.Creator)
             {
                 throw new UnauthorizedAccessException("Cannot remove the project creator.");
             }
 
+            var caller = ProjectAccessGuard.GetAcceptedMember(projectMembers, userId)
+                ?? throw new UnauthorizedAccessException("You are not an accepted member of this project.");
+
+            if (userId != memberId)
+            {
+                if (caller.MemberRole == ProjectRole.Member)
+                {
+                    throw new UnauthorizedAccessException("Only creator or moderator can remove members from the project.");
+                }
+                if (caller.MemberRole == ProjectRole.Moderator && memberToRemove.MemberRole != ProjectRole.Member)
+                {
+                    throw new UnauthorizedAccessException("Moderators can only remove regular members.");
+                }
+            }
+
             await projectMemberRepository.RemoveProjectMember(memberToRemove);
-            try
+            await notificationService.DeleteAllUserProjectNotifications(memberId, projectId);
+
+            var projectTitle = memberToRemove.Project?.ProjectTitle ?? "the project";
+            var memberName = memberToRemove.Member?.PersonName ?? "A member";
+            var creatorId = memberToRemove.Project?.CreatedById;
+
+            if (userId == memberId)
             {
-                await notificationService.DeleteAllUserProjectNotifications(memberId, projectId);
+                if (creatorId.HasValue && creatorId.Value != userId)
+                {
+                    await notificationService.SendNotification(new Notification
+                    {
+                        NotificationId = Guid.NewGuid(),
+                        SenderId = userId,
+                        ReceiverId = creatorId.Value,
+                        ProjectId = projectId,
+                        Message = $"{memberName} left the project {projectTitle}.",
+                        NotificationType = NotificationType.INFO
+                    });
+                }
             }
-            catch (Exception ex)
+            else
             {
-                throw new UnauthorizedAccessException("Failed to delete notification.", ex);
+                await notificationService.SendNotification(new Notification
+                {
+                    NotificationId = Guid.NewGuid(),
+                    SenderId = userId,
+                    ReceiverId = memberId,
+                    ProjectId = projectId,
+                    Message = $"You have been removed from the project {projectTitle}.",
+                    NotificationType = NotificationType.INFO
+                });
+
+                if (creatorId.HasValue && userId != creatorId.Value)
+                {
+                    await notificationService.SendNotification(new Notification
+                    {
+                        NotificationId = Guid.NewGuid(),
+                        SenderId = userId,
+                        ReceiverId = creatorId.Value,
+                        ProjectId = projectId,
+                        Message = $"{memberName} has been removed from the project {projectTitle}.",
+                        NotificationType = NotificationType.INFO
+                    });
+                }
             }
-            await notificationService.SendNotification(new Notification
-            {
-                NotificationId = Guid.NewGuid(),
-                SenderId = userId,
-                ReceiverId = memberToRemove.Project.CreatedById,
-                ProjectId = projectId,
-                Message = $"{memberToRemove.Member.PersonName} has been removed from the project {memberToRemove.Project.ProjectTitle}.",
-                NotificationType = NotificationType.INFO,
-                Sender = memberToRemove.Member,
-                Receiver = memberToRemove.Project.CreatedBy,
-                Project = memberToRemove.Project
-            });
+
             return true;
         }
         public async Task<bool> AcceptProjectMember(Guid projectId, Guid userId)
@@ -109,25 +173,36 @@ namespace FlowForge.Core.Services
             {
                 throw new ArgumentException("Project member not found.");
             }
-            await projectMemberRepository.AcceptProjectMember(projectMember);
-            var notification = (await notificationService.GetNotifications(userId))?.FirstOrDefault(t => t.ProjectId == projectId && t.ReceiverId == userId);
-
-            await notificationService.SendNotification(new Notification
+            if (projectMember.MembershipStatus != MembershipStatus.PENDING)
             {
-                NotificationId = Guid.NewGuid(),
-                SenderId = userId,
-                ReceiverId = projectMember.Project.CreatedById,
-                ProjectId = projectId,
-                Message = $"{projectMember.Member.PersonName} has been accepted to join the project {projectMember.Project.ProjectTitle}.",
-                NotificationType = NotificationType.INFO,
-                Sender = projectMember.Member,
-                Receiver = projectMember.Project.CreatedBy,
-                Project = projectMember.Project
-            });
+                throw new InvalidOperationException("Invitation is no longer pending.");
+            }
 
-            notification.NotificationType = NotificationType.INFO;
-            notification.Message = $"you have been successfully added to the project {projectMember.Project.ProjectTitle}";
-            await notificationService.EditNotification(notification);
+            await projectMemberRepository.AcceptProjectMember(projectMember);
+            var notification = (await notificationService.GetNotifications(userId))?
+                .FirstOrDefault(t => t.ProjectId == projectId && t.ReceiverId == userId && t.NotificationType == NotificationType.JOIN_REQUEST);
+
+            var projectTitle = projectMember.Project?.ProjectTitle ?? "the project";
+            var memberName = projectMember.Member?.PersonName ?? "A user";
+            if (projectMember.Project != null)
+            {
+                await notificationService.SendNotification(new Notification
+                {
+                    NotificationId = Guid.NewGuid(),
+                    SenderId = userId,
+                    ReceiverId = projectMember.Project.CreatedById,
+                    ProjectId = projectId,
+                    Message = $"{memberName} has accepted the invitation to join {projectTitle}.",
+                    NotificationType = NotificationType.INFO
+                });
+            }
+
+            if (notification != null)
+            {
+                notification.NotificationType = NotificationType.INFO;
+                notification.Message = $"You have joined the project {projectTitle}.";
+                await notificationService.EditNotification(notification);
+            }
 
             return true;
         }
@@ -138,31 +213,104 @@ namespace FlowForge.Core.Services
             {
                 throw new ArgumentException("Invalid project or user ID.");
             }
-            var projectMember = projectRepository.GetProjectMembers(projectId).Result.FirstOrDefault(pm => pm.MemberId == userId && pm.ProjectId == projectId);
+            var projectMember = await projectRepository.GetProjectMemberById(projectId, userId);
             if (projectMember == null)
             {
                 throw new ArgumentException("Project member not found.");
             }
-            await projectMemberRepository.RejectProjectMember(projectMember);
-            var notification = (await notificationService.GetNotifications(userId))?.FirstOrDefault(t => t.ProjectId == projectId && t.ReceiverId == userId);
-
-
-            await notificationService.SendNotification(new Notification
+            if (projectMember.MembershipStatus != MembershipStatus.PENDING)
             {
-                NotificationId = Guid.NewGuid(),
-                SenderId = userId,
-                ReceiverId = projectMember.Project.CreatedById,
-                ProjectId = projectId,
-                Message = $"{projectMember.Member.PersonName} has been rejected your request to join the project {projectMember.Project.ProjectTitle}.",
-                NotificationType = NotificationType.INFO,
-                Sender = projectMember.Member,
-                Receiver = projectMember.Project.CreatedBy,
-                Project = projectMember.Project
-            });
+                throw new InvalidOperationException("Invitation is no longer pending.");
+            }
 
-            notification.NotificationType = NotificationType.INFO;
-            notification.Message = $"You have been reject to join the project {projectMember.Project.ProjectTitle}";
-            await notificationService.EditNotification(notification);
+            var projectTitle = projectMember.Project?.ProjectTitle ?? "the project";
+            var memberName = projectMember.Member?.PersonName ?? "A user";
+            var creatorId = projectMember.Project?.CreatedById;
+
+            await projectMemberRepository.DeleteProjectMember(projectMember);
+            var notification = (await notificationService.GetNotifications(userId))?
+                .FirstOrDefault(t => t.ProjectId == projectId && t.ReceiverId == userId && t.NotificationType == NotificationType.JOIN_REQUEST);
+
+            if (creatorId.HasValue)
+            {
+                await notificationService.SendNotification(new Notification
+                {
+                    NotificationId = Guid.NewGuid(),
+                    SenderId = userId,
+                    ReceiverId = creatorId.Value,
+                    ProjectId = projectId,
+                    Message = $"{memberName} declined the invitation to join {projectTitle}.",
+                    NotificationType = NotificationType.INFO
+                });
+            }
+
+            if (notification != null)
+            {
+                notification.NotificationType = NotificationType.INFO;
+                notification.Message = $"You declined the invitation to join {projectTitle}.";
+                await notificationService.EditNotification(notification);
+            }
+            return true;
+        }
+
+        public async Task<bool> JoinPublicProject(Guid userId, Guid projectId)
+        {
+            if (userId == Guid.Empty || projectId == Guid.Empty)
+            {
+                throw new ArgumentException("Invalid user or project ID.");
+            }
+
+            var project = await projectRepository.GetProjectById(projectId)
+                ?? throw new KeyNotFoundException("Project not found.");
+
+            if (project.ProjectVisibility != ProjectVisibility.Public)
+            {
+                throw new UnauthorizedAccessException("Cannot join a private project without an invitation.");
+            }
+
+            var existing = await projectRepository.GetProjectMemberById(projectId, userId);
+            if (existing != null)
+            {
+                if (existing.MembershipStatus == MembershipStatus.ACCEPTED)
+                {
+                    return true;
+                }
+
+                var wasPending = existing.MembershipStatus == MembershipStatus.PENDING;
+                if (existing.MembershipStatus == MembershipStatus.REJECTED)
+                {
+                    existing.MemberRole = ProjectRole.Member;
+                }
+                existing.MembershipStatus = MembershipStatus.ACCEPTED;
+                await projectMemberRepository.UpdateProjectMember(existing);
+
+                if (wasPending)
+                {
+                    var pendingNotifications = (await notificationService.GetNotifications(userId))?
+                        .Where(t => t.ProjectId == projectId && t.ReceiverId == userId && t.NotificationType == NotificationType.JOIN_REQUEST)
+                        .ToList();
+
+                    if (pendingNotifications != null)
+                    {
+                        var projectTitle = project.ProjectTitle ?? "the project";
+                        foreach (var notification in pendingNotifications)
+                        {
+                            notification.NotificationType = NotificationType.INFO;
+                            notification.Message = $"You have joined the project {projectTitle}.";
+                            await notificationService.EditNotification(notification);
+                        }
+                    }
+                }
+                return true;
+            }
+
+            await projectMemberRepository.AddProjectMember(new ProjectMember
+            {
+                ProjectId = projectId,
+                MemberId = userId,
+                MemberRole = ProjectRole.Member,
+                MembershipStatus = MembershipStatus.ACCEPTED
+            });
             return true;
         }
     }

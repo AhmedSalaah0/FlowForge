@@ -66,18 +66,19 @@ namespace FlowForge.Infrastructure.Repositories
                 .CountAsync(n => n.ReceiverId == userId && !n.IsRead);
         }
 
-        public Task<bool> MarkNotificationAsRead(Notification notification)
+        public async Task<bool> MarkNotificationAsRead(Notification notification)
         {
             notification.IsRead = true;
             _context.Notifications.Update(notification);
             try
             {
-                return _context.SaveChangesAsync().ContinueWith(t => t.IsCompletedSuccessfully);
+                await _context.SaveChangesAsync();
+                return true;
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error marking notification as read: {Message}", ex.Message);
-                return Task.FromResult(false);
+                return false;
             }
         }
 
@@ -108,33 +109,35 @@ namespace FlowForge.Infrastructure.Repositories
             return notification;
         }
 
-        public Task<bool> DeleteAllNotifications(IEnumerable<Notification> notifications)
+        public async Task<bool> DeleteAllNotifications(IEnumerable<Notification> notifications)
         {
             _context.Notifications.RemoveRange(notifications);
             try
             {
-                return _context.SaveChangesAsync().ContinueWith(t => t.IsCompletedSuccessfully);
+                await _context.SaveChangesAsync();
+                return true;
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error deleting all notifications: {Message}", ex.Message);
-                return Task.FromResult(false);
+                return false;
             }
         }
 
-        public Task<bool> DeleteAllUserProjectNotifications(Guid userId, Guid projectId)
+        public async Task<bool> DeleteAllUserProjectNotifications(Guid userId, Guid projectId)
         {
             var notifications = _context.Notifications
                 .Where(n => n.ReceiverId == userId && n.ProjectId == projectId);
             _context.Notifications.RemoveRange(notifications);
             try
             {
-                return _context.SaveChangesAsync().ContinueWith(t => t.IsCompletedSuccessfully);
+                await _context.SaveChangesAsync();
+                return true;
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error deleting all user project notifications: {Message}", ex.Message);
-                return Task.FromResult(false);
+                return false;
             }
         }
     }

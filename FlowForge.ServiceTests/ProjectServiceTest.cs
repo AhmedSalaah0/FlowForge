@@ -14,16 +14,19 @@ namespace FlowForge.ServiceTests
     {
         private readonly IProjectService _projectService;
         private readonly Mock<IProjectRepository> _projectRepositoryMock;
-        private readonly Mock<IProjectMemberRepository> _projectMemberRepositoryMock;
+        private readonly Mock<IProjectMemberService> _projectMemberServiceMock;
 
         private readonly IFixture _fixture; 
 
         public ProjectServiceTest()
         {
             _projectRepositoryMock = new Mock<IProjectRepository>();
-            _projectMemberRepositoryMock = new Mock<IProjectMemberRepository>();
-            _projectService = new ProjectService(_projectRepositoryMock.Object, /*_projectMemberRepositoryMock.Object*/ null);
+            _projectMemberServiceMock = new Mock<IProjectMemberService>();
+            _projectService = new ProjectService(_projectRepositoryMock.Object, _projectMemberServiceMock.Object);
             _fixture = new Fixture();
+            _fixture.Behaviors.OfType<ThrowingRecursionBehavior>().ToList()
+                .ForEach(b => _fixture.Behaviors.Remove(b));
+            _fixture.Behaviors.Add(new OmitOnRecursionBehavior());
         }
 
         #region Create Project Tests
@@ -51,7 +54,11 @@ namespace FlowForge.ServiceTests
         public async Task CreateProject_ValidInput_ShouldReturnProjectResponse()
         {
             var userId = Guid.NewGuid();
-            ProjectAddRequest projectAddRequest = _fixture.Build<ProjectAddRequest>().With(p => p.CreatedById, userId).With(p => p.CreatedAt, DateTime.Now).Create();
+            ProjectAddRequest projectAddRequest = _fixture.Build<ProjectAddRequest>()
+                .With(p => p.CreatedById, userId)
+                .With(p => p.SelectedColor, "#5e6ad2")
+                .With(p => p.CreatedAt, DateTime.UtcNow)
+                .Create();
             Project project = projectAddRequest.ToProject();
             ProjectResponse ExpectedResponse = project.ToProjectResponse(userId);
 
@@ -62,8 +69,8 @@ namespace FlowForge.ServiceTests
             ExpectedResponse.ProjectId = projectResponse.ProjectId;
 
             projectResponse.ProjectId.Should().NotBe(Guid.Empty);
-            projectResponse.CreatedAt.Should().BeCloseTo(DateTime.Now, TimeSpan.FromSeconds(5));
-            projectResponse.CreatedById.Should().Be(ExpectedResponse.CreatedById);
+            projectResponse.CreatedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(5));
+            projectResponse.CreatedById.Should().Be(userId);
         }
         #endregion
 
@@ -124,7 +131,11 @@ namespace FlowForge.ServiceTests
         public async Task GetProjectById_ValidInput_ShouldReturnProject()
         {
             var userId = Guid.NewGuid();
-            ProjectAddRequest projectAddRequest = _fixture.Build<ProjectAddRequest>().With(p => p.CreatedById, userId).With(p => p.CreatedAt, DateTime.Now).Create();
+            ProjectAddRequest projectAddRequest = _fixture.Build<ProjectAddRequest>()
+                .With(p => p.CreatedById, userId)
+                .With(p => p.SelectedColor, "#5e6ad2")
+                .With(p => p.CreatedAt, DateTime.UtcNow)
+                .Create();
             Project project = projectAddRequest.ToProject();
 
             _projectRepositoryMock.Setup(p => p.CreateProject(It.IsAny<Project>()))

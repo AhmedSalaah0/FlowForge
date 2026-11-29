@@ -1,6 +1,7 @@
 ﻿using FlowForge.Core.Domain.IdentityEntities;
 using FlowForge.Core.DTO;
 using FlowForge.Core.ServiceContracts;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 
@@ -8,6 +9,7 @@ namespace FlowForge.UI.Controllers
 {
     [Controller]
     [Route("[controller]")]
+    [Authorize]
     public class ProjectMembersController(UserManager<ApplicationUser> userManager, IProjectService projectService, IProjectMemberService projectMemberService, ITaskService taskService) : Controller
     {
         private readonly UserManager<ApplicationUser> _userManager = userManager;
@@ -19,6 +21,16 @@ namespace FlowForge.UI.Controllers
         [Route("[action]")]
         public async Task<IActionResult> JoinRequest(Guid projectId)
         {
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return Unauthorized("User not found");
+            }
+
+            var project = await _projectService.GetProjectById(user.Id, projectId);
+            var caller = FlowForge.Core.Services.ProjectAccessGuard.RequireManager(project, user.Id);
+            ViewBag.CallerRole = caller.MemberRole;
+
             return View(new ProjectJoinRequest { ProjectId = projectId });
         }
 
@@ -26,6 +38,21 @@ namespace FlowForge.UI.Controllers
         [Route("[action]")]
         public async Task<IActionResult> JoinRequest(ProjectJoinRequest JoinRequest)
         {
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return Unauthorized("User not found");
+            }
+
+            var project = await _projectService.GetProjectById(user.Id, JoinRequest.ProjectId);
+            if (project == null)
+            {
+                ModelState.AddModelError("projectId", "Project not found");
+                return View(JoinRequest);
+            }
+            var caller = FlowForge.Core.Services.ProjectAccessGuard.RequireManager(project, user.Id);
+            ViewBag.CallerRole = caller.MemberRole;
+
             if (!ModelState.IsValid)
             {
                 ViewBag.Errors = ModelState.Values.SelectMany(e => e.Errors)
@@ -38,19 +65,7 @@ namespace FlowForge.UI.Controllers
                 ModelState.AddModelError("UserEmail", "User not found");
                 return View(JoinRequest);
             }
-            var user = await _userManager.FindByNameAsync(User.Identity.Name);
-            if (user == null)
-            {
-                return Unauthorized("User not found");
-            }
 
-            var project = await _projectService.GetProjectById(user.Id, JoinRequest.ProjectId);
-
-            if (project == null)
-            {
-                ModelState.AddModelError("projectId", "Project not found");
-                return View(JoinRequest);
-            }
             JoinRequest.AddedUserId = userToAdd.Id;
             JoinRequest.AddedUser = userToAdd;
 
@@ -71,7 +86,7 @@ namespace FlowForge.UI.Controllers
         [Route("[action]/{projectId:guid}")]
         public async Task<IActionResult> AcceptInvite(Guid projectId)
         {
-            var user = await _userManager.FindByNameAsync(User.Identity.Name);
+            var user = await _userManager.GetUserAsync(User);
             if (user == null)
             {
                 return Unauthorized("User not found");
@@ -83,8 +98,8 @@ namespace FlowForge.UI.Controllers
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError("", $"Error accepting invite: {ex.Message}");
-                return View("~/Views/Projects/Index.cshtml", await _projectService.GetProjects(user.Id));
+                TempData["ErrorMessage"] = $"Error accepting invite: {ex.Message}";
+                return RedirectToAction("Index", "Projects");
             }
         }
 
@@ -92,7 +107,7 @@ namespace FlowForge.UI.Controllers
         [Route("[action]/{projectId:guid}")]
         public async Task<IActionResult> RejectInvite(Guid projectId)
         {
-            var user = await _userManager.FindByNameAsync(User.Identity.Name);
+            var user = await _userManager.GetUserAsync(User);
             if (user == null)
             {
                 return Unauthorized("User not found");
@@ -104,8 +119,8 @@ namespace FlowForge.UI.Controllers
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError("", $"Error rejecting invite: {ex.Message}");
-                return View("~/Views/Projects/Index.cshtml", await _projectService.GetProjects(user.Id));
+                TempData["ErrorMessage"] = $"Error rejecting invite: {ex.Message}";
+                return RedirectToAction("Index", "Projects");
             }
         }
 
@@ -113,7 +128,7 @@ namespace FlowForge.UI.Controllers
         [Route("[action]")]
         public async Task<IActionResult> RemoveMember(Guid projectId, Guid memberId)
         {
-            var user = await _userManager.FindByNameAsync(User.Identity.Name);
+            var user = await _userManager.GetUserAsync(User);
             if (user == null)
             {
                 return Unauthorized("User not found");
@@ -129,13 +144,8 @@ namespace FlowForge.UI.Controllers
             }
             catch (Exception ex)
             {
-                var sections = await _taskService.GetAllProjectTasks(user.Id, projectId);
-                var members = await _projectService.GetProjectMembers(projectId);
-                ViewBag.Members = members;
-                ViewBag.ProjectId = projectId;
-                ModelState.AddModelError("", $"Error removing member: {ex.Message}");
-
-                return View("~/Views/Tasks/Tasks.cshtml", sections);
+                TempData["ErrorMessage"] = $"Error removing member: {ex.Message}";
+                return RedirectToAction("Tasks", "Tasks", new { projectId });
             }
         }
     }

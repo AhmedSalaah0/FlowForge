@@ -11,7 +11,7 @@ namespace FlowForge.Core.ServiceContracts
         Task<TaskResponse?> UpdateTask(TaskUpdateRequest? task);
         Task<IEnumerable<TaskResponse>?> GetAllCompletedTask(Guid userId);
         Task<bool> DeleteTask(Guid userId, Guid projectId, Guid taskId);
-        Task<bool> UpdateTaskStatus(TaskUpdateStatus taskUpdateStatus);
+        Task<bool> UpdateTaskStatus(TaskUpdateStatus taskUpdateStatus, Guid userId);
         Task<bool> ScheduleTask(ScheduleTaskRequest request);
         Task<bool> UnScheduleTask(Guid taskId, Guid projectId, Guid userId);
         Task<TaskResponse> AssignTask(AssignTaskRequest assignTask); 

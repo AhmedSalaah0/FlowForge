@@ -5,26 +5,32 @@ using FlowForge.Core.DTO;
 using FlowForge.Core.ServiceContracts;
 namespace FlowForge.Core.Services;
 
-public class TaskService(ITaskRepository taskRepository, IProjectService projectService, INotificationService notificationService) : ITaskService
+public class TaskService(ITaskRepository taskRepository, IProjectService projectService, INotificationService notificationService, ISectionRepository sectionRepository) : ITaskService
 {
 
     public async Task<TaskResponse> AddTask(Guid userId, TaskAddRequest? task)
     {
         ArgumentNullException.ThrowIfNull(task);
 
-        var ProjectTask = task.ToTask();
-        ProjectTask.CreatedById = userId;
-        ProjectTask.TaskId = Guid.NewGuid();
         var project = await projectService.GetProjectById(userId, task.ProjectId);
         if (project == null)
         {
             throw new ArgumentException("invalid projectId");
         }
-        if (project.ProjectMembers.FirstOrDefault(u => u.MemberId == userId)?.MemberRole == ProjectRole.Member &&
-            project.ProjectMembers.FirstOrDefault(u => u.MemberId == userId).MembershipStatus == MembershipStatus.ACCEPTED)
+        ProjectAccessGuard.RequireManager(project, userId);
+
+        var section = await sectionRepository.GetProjectSectionById(task.SectionId);
+        if (section == null || section.ProjectId != task.ProjectId)
         {
-            throw new UnauthorizedAccessException("You are not authorized to add tasks to this project.");
+            throw new ArgumentException("Section does not belong to the specified project.");
         }
+
+        var ProjectTask = task.ToTask();
+        ProjectTask.CreatedById = userId;
+        ProjectTask.TaskId = Guid.NewGuid();
+        var maxOrder = await taskRepository.GetMaxTaskOrderInSectionAsync(task.ProjectId, task.SectionId);
+        ProjectTask.Order = (maxOrder ?? 0m) + 1024m;
+
         await taskRepository.CreateTask(ProjectTask);
         var taskResponse = ProjectTask.ToTaskResponse();
         return taskResponse;
@@ -78,6 +84,9 @@ public class TaskService(ITaskRepository taskRepository, IProjectService project
         {
             return null;
         }
+        var project = await projectService.GetProjectById(task.MemberId, task.ProjectId);
+        ProjectAccessGuard.RequireManager(project, task.MemberId);
+
         var toDoItem = await taskRepository.GetTaskById(task.ProjectId, task.TaskId);
         if (toDoItem is null)
         {
@@ -85,8 +94,8 @@ public class TaskService(ITaskRepository taskRepository, IProjectService project
         }
         var updatedTask = task.ToTask();
 
-        await taskRepository.UpdateTask(updatedTask);
-        return updatedTask.ToTaskResponse();
+        var saved = await taskRepository.UpdateTask(updatedTask);
+        return saved?.ToTaskResponse();
     }
 
     public async Task<IEnumerable<TaskResponse>?> GetAllCompletedTask(Guid userId)
@@ -106,36 +115,69 @@ public class TaskService(ITaskRepository taskRepository, IProjectService project
 
     public async Task<bool> DeleteTask(Guid userId, Guid projectId, Guid taskId)
     {
+        var project = await projectService.GetProjectById(userId, projectId);
+        if (project is null)
+        {
+            return false;
+        }
+        ProjectAccessGuard.RequireManager(project, userId);
+
         var task = await GetTaskById(projectId, taskId);
         if (task is null)
         {
             return false;
         }
 
-        var project = await projectService.GetProjectById(userId, task.ProjectId);
-        if (project is null)
-        {
-            return false;
-        }
-
-        if (project.ProjectMembers.FirstOrDefault(p => p.MemberId == userId).MemberRole == ProjectRole.Member && task.CreatedById != userId)
-        {
-            throw new UnauthorizedAccessException("you Can't delete this task");
-        }
-
         await taskRepository.DeleteTask(task.ToTask());
         return true;
     }
 
-    public async Task<bool> UpdateTaskStatus(TaskUpdateStatus taskUpdateStatus)
+    public async Task<bool> UpdateTaskStatus(TaskUpdateStatus taskUpdateStatus, Guid userId)
     {
         if (taskUpdateStatus == null || !Enum.TryParse<ProjectTaskStatus>(taskUpdateStatus.Status, true, out var statusEnum))
         {
             return false;
         }
 
-        var State = await taskRepository.UpdateTaskStatus(taskUpdateStatus.TaskId, statusEnum);
-        return State;
+        var project = await projectService.GetProjectById(userId, taskUpdateStatus.ProjectId);
+        var caller = ProjectAccessGuard.RequireAcceptedMember(project, userId);
+
+        var task = await taskRepository.GetTaskById(taskUpdateStatus.ProjectId, taskUpdateStatus.TaskId);
+        if (task is null)
+        {
+            return false;
+        }
+
+        if (caller.MemberRole == ProjectRole.Member && task.AssigneeId != userId)
+        {
+            throw new UnauthorizedAccessException("Members can only update the status of tasks assigned to them.");
+        }
+
+        bool wasCompleted = task.Status == ProjectTaskStatus.Completed;
+        var updated = await taskRepository.UpdateTaskStatus(taskUpdateStatus.ProjectId, taskUpdateStatus.TaskId, statusEnum);
+        if (!updated)
+        {
+            return false;
+        }
+
+        if (caller.MemberRole == ProjectRole.Member &&
+            !wasCompleted &&
+            statusEnum == ProjectTaskStatus.Completed &&
+            userId != project.CreatedById)
+        {
+            var memberName = caller.Member?.PersonName ?? "A member";
+            await notificationService.SendNotification(new Notification
+            {
+                NotificationId = Guid.NewGuid(),
+                SenderId = userId,
+                ReceiverId = project.CreatedById,
+                ProjectId = project.ProjectId,
+                Message = $"{memberName} completed task '{task.Title}' in {project.ProjectTitle}.",
+                NotificationType = NotificationType.INFO
+            });
+        }
+
+        return true;
     }
 
     public async Task<bool> ScheduleTask(ScheduleTaskRequest request)
@@ -144,6 +186,10 @@ public class TaskService(ITaskRepository taskRepository, IProjectService project
         {
             return false;
         }
+
+        var project = await projectService.GetProjectById(request.MemberId, request.ProjectId);
+        ProjectAccessGuard.RequireManager(project, request.MemberId);
+
         var task = await taskRepository.GetTaskById(request.ProjectId, request.TaskId);
         if (task is null)
         {
@@ -156,7 +202,7 @@ public class TaskService(ITaskRepository taskRepository, IProjectService project
         task.IsRecurring = request.IsRecurring;
         task.RecurringInterval = request.IsRecurring ? request.RecurringInterval : 0;
 
-        await taskRepository.UpdateTask(task);
+        await taskRepository.UpdateTaskSchedule(task);
 
         return true;
     }
@@ -168,42 +214,40 @@ public class TaskService(ITaskRepository taskRepository, IProjectService project
             return false;
         }
 
+        var project = await projectService.GetProjectById(userId, projectId);
+        ProjectAccessGuard.RequireManager(project, userId);
+
         var task = await taskRepository.GetTaskById(projectId, taskId);
-        var GroupUsers = await projectService.GetProjectMembers(projectId);
-        if (task == null || !GroupUsers.Any(u => u.MemberId == userId && u.MembershipStatus == MembershipStatus.ACCEPTED))
-        {
-            return false;
-        }
-        if (task.CreatedById != userId && GroupUsers.FirstOrDefault(u => u.MemberId == userId && u.ProjectId == projectId)?.MemberRole == ProjectRole.Member)
+        if (task == null)
         {
             return false;
         }
         task.ScheduleDateTime = null;
         task.IsRecurring = false;
         task.RecurringInterval = 0;
-        await taskRepository.UpdateTask(task);
+        await taskRepository.UpdateTaskSchedule(task);
         return true;
     }
 
     public async Task MoveTask(Guid userId, MoveTaskRequest request)
     {
-        if (request is null || request.TaskId == Guid.Empty || request.ProjectId == Guid.Empty)
+        if (request is null || request.TaskId == Guid.Empty || request.ProjectId == Guid.Empty || request.NewSectionId == Guid.Empty)
         {
             throw new ArgumentException("Invalid request");
         }
+        var project = await projectService.GetProjectById(userId, request.ProjectId);
+        ProjectAccessGuard.RequireManager(project, userId);
+
+        var targetSection = await sectionRepository.GetProjectSectionById(request.NewSectionId);
+        if (targetSection == null || targetSection.ProjectId != request.ProjectId)
+        {
+            throw new ArgumentException("Target section does not belong to the specified project.");
+        }
+
         var task = await taskRepository.GetTaskById(request.ProjectId, request.TaskId);
         if (task is null)
         {
             throw new ArgumentException("Task not found");
-        }
-        var project = await projectService.GetProjectById(userId, request.ProjectId);
-        if (project is null)
-        {
-            throw new ArgumentException("Project not found");
-        }
-        if (project.ProjectMembers.FirstOrDefault(u => u.MemberId == userId)?.MemberRole == ProjectRole.Member)
-        {
-            throw new UnauthorizedAccessException("You are not authorized to move tasks in this project.");
         }
         bool result = await taskRepository.MoveTask(task, request.NewSectionId);
         if (!result)
@@ -220,37 +264,48 @@ public class TaskService(ITaskRepository taskRepository, IProjectService project
         {
             throw new ArgumentException("Invalid projectId");
         }
-        
-        if (project.ProjectMembers.FirstOrDefault(u => u.MemberId == assignTask.UserId)?.MemberRole == ProjectRole.Member)
-        {
-            throw new UnauthorizedAccessException("You are not authorized to assign tasks in this project.");
-        }
 
-        var task = taskRepository.GetTaskById(assignTask.ProjectId, assignTask.TaskId).Result;
+        ProjectAccessGuard.RequireManager(project, assignTask.UserId);
+
+        var task = await taskRepository.GetTaskById(assignTask.ProjectId, assignTask.TaskId);
         if (task == null)
         {
             throw new ArgumentException("Invalid taskId");
         }
-        var member = project.ProjectMembers.FirstOrDefault(u => u.MemberId == assignTask.MemberId);
-        if (member == null)
+
+        Guid? targetMemberId = assignTask.MemberId.HasValue && assignTask.MemberId != Guid.Empty
+            ? assignTask.MemberId.Value
+            : null;
+
+        if (targetMemberId.HasValue)
         {
-            throw new ArgumentException("Member not found in the project");
+            var member = project.ProjectMembers.FirstOrDefault(u =>
+                u.MemberId == targetMemberId.Value &&
+                u.MembershipStatus == MembershipStatus.ACCEPTED);
+            if (member == null)
+            {
+                throw new ArgumentException("Member not found in the project");
+            }
         }
 
-        
-
-        var UpdatedTask = await taskRepository.AssignTask(task, assignTask.MemberId);
-        if (UpdatedTask == null) {
+        var updatedTask = await taskRepository.AssignTask(task, targetMemberId);
+        if (updatedTask == null)
+        {
             throw new InvalidOperationException("can't assign this task");
         }
-        notificationService.SendNotification(new Notification()
+
+        if (targetMemberId.HasValue && targetMemberId.Value != assignTask.UserId)
         {
-            NotificationType = NotificationType.INFO,
-            Message = $"Task: {task.Title} in project: {task.Project.ProjectTitle} assigned for you",
-            ReceiverId = assignTask.MemberId,
-            ProjectId = assignTask.ProjectId,
-        });
-        return UpdatedTask.ToTaskResponse();
+            await notificationService.SendNotification(new Notification()
+            {
+                NotificationType = NotificationType.INFO,
+                Message = $"Task: {task.Title} in project: {project.ProjectTitle} assigned for you",
+                ReceiverId = targetMemberId.Value,
+                SenderId = assignTask.UserId,
+                ProjectId = assignTask.ProjectId,
+            });
+        }
+        return updatedTask.ToTaskResponse();
     }
 
     //public async Task<bool> ReorderTask(ReorderRequest reorderRequest, Guid userId)
@@ -334,6 +389,12 @@ public class TaskService(ITaskRepository taskRepository, IProjectService project
             {
                 throw new UnauthorizedAccessException("You Can't view private projects without invitation");
             }
+        }
+
+        var section = await sectionRepository.GetProjectSectionById(sectionId);
+        if (section == null || section.ProjectId != projectId)
+        {
+            throw new ArgumentException("Section does not belong to the specified project.");
         }
 
         var skip = (page - 1) * pageSize;

@@ -34,9 +34,14 @@
                             </a>
                         </div>
                         <div class="task-actions">
-                            <a asp-controller="Tasks" asp-action="DeleteTask" asp-route-groupId="@task.ProjectId" asp-route-taskId="@task.TaskId" class="delete-btn" title="Delete task">
-                                <i class="fas fa-trash-alt"></i>
-                            </a>
+                            <form asp-controller="Tasks" asp-action="DeleteTask" method="post" class="d-inline">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="projectId" value="@task.ProjectId" />
+                                <input type="hidden" name="taskId" value="@task.TaskId" />
+                                <button type="submit" class="delete-btn" title="Delete task">
+                                    <i class="fas fa-trash-alt"></i>
+                                </button>
+                            </form>
                         </div>
                     </li>
                 }

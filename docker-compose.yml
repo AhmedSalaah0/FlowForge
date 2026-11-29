@@ -1,3 +1,7 @@
+# Non-Windows / production container runs should supply secrets via environment variables:
+#   ConnectionStrings__DefaultConnection, EmailSettings__SmtpServer, EmailSettings__Port,
+#   EmailSettings__SenderName, EmailSettings__SenderEmail, EmailSettings__Username,
+#   EmailSettings__Password, OpenRouterApiKey, OpenRouter__Model
 services:
   flowforge.ui:
     image: ${DOCKER_REGISTRY-}flowforgeui

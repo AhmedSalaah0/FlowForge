@@ -12,7 +12,7 @@ namespace FlowForge.UI.Controllers
 {
     [Controller]
     [Route("[controller]")]
-    //[Authorize]
+    [Authorize]
     public class TasksController(IProjectService projectService, ITaskService taskService, IProjectMemberService projectMemberService, IReorderTaskService reorderTaskService, ILogger<TasksController> logger, UserManager<ApplicationUser> userManager) : Controller
     {
 
@@ -27,13 +27,13 @@ namespace FlowForge.UI.Controllers
 
             try
             {
+                ViewBag.ProjectId = projectId;
                 var tasks = await taskService.GetAllProjectTasks(user.Id, projectId);
                 if (tasks == null)
                 {
                     return BadRequest("Error");
                 }
 
-                ViewBag.ProjectId = projectId;
                 var project = await projectService.GetProjectById(user.Id, projectId);
                 var members = project.ProjectMembers
                     .Where(pm => pm.MembershipStatus == MembershipStatus.ACCEPTED)
@@ -41,6 +41,18 @@ namespace FlowForge.UI.Controllers
                 ViewBag.Visibility = project.ProjectVisibility;
                 ViewBag.members = members;
                 return View(tasks);
+            }
+            catch (UnauthorizedAccessException ex) when (ex.Message.Contains("Join_Allowed"))
+            {
+                return View("~/Views/Projects/JoinProject.cshtml", projectId);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Forbid();
+            }
+            catch (KeyNotFoundException)
+            {
+                return NotFound();
             }
             catch (Exception ex)
             {
@@ -66,7 +78,7 @@ namespace FlowForge.UI.Controllers
             var user = await userManager.GetUserAsync(User);
             if (user == null)
             {
-                ModelState.AddModelError("Add Task", "User Not Found");
+                return Unauthorized("User not found");
             }
             await taskService.AddTask(user.Id, taskAddRequest);
             return RedirectToAction("Tasks", new
@@ -79,6 +91,14 @@ namespace FlowForge.UI.Controllers
         [Route("ScheduleTask")]
         public async Task<IActionResult> ScheduleTask(Guid taskId, Guid projectId)
         {
+            var user = await userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return Unauthorized("User not found");
+            }
+            var project = await projectService.GetProjectById(user.Id, projectId);
+            FlowForge.Core.Services.ProjectAccessGuard.RequireManager(project, user.Id);
+
             var task = await taskService.GetTaskById(projectId, taskId);
             if (task == null)
             {
@@ -126,7 +146,7 @@ namespace FlowForge.UI.Controllers
             return RedirectToAction("Tasks", new { projectId = request.ProjectId });
         }
 
-        [HttpGet]
+        [HttpPost]
         [Route("UnScheduleTask")]
         public async Task<IActionResult> UnScheduleTask(Guid taskId, Guid projectId)
         {
@@ -139,8 +159,8 @@ namespace FlowForge.UI.Controllers
 
             if (!unscheduled)
             {
-                ModelState.AddModelError("", "Failed to unschedule the task. Please try again.");
-                return View("Tasks", await taskService.GetAllProjectTasks(user.Id, projectId));
+                TempData["ErrorMessage"] = "Failed to unschedule the task. Please try again.";
+                return RedirectToAction("Tasks", new { projectId });
             }
 
             TempData["SuccessMessage"] = "Task unscheduled successfully!";
@@ -148,7 +168,7 @@ namespace FlowForge.UI.Controllers
             return RedirectToAction("Tasks", new { projectId });
         }
 
-        [HttpGet]
+        [HttpPost]
         [Route("delete")]
         public async Task<IActionResult> DeleteTask(Guid projectId, Guid taskId)
         {
@@ -161,8 +181,8 @@ namespace FlowForge.UI.Controllers
             bool DeleteSuccess = await taskService.DeleteTask(user.Id, projectId, taskId);
             if (!DeleteSuccess)
             {
-                ModelState.AddModelError("Delete Task", "Task not found or could not be deleted");
-                return View("Tasks", await taskService.GetAllProjectTasks(user.Id, projectId));
+                TempData["ErrorMessage"] = "Task not found or could not be deleted.";
+                return RedirectToAction("Tasks", new { projectId });
             }
 
             return RedirectToAction("Tasks", new
@@ -193,10 +213,11 @@ namespace FlowForge.UI.Controllers
                 return BadRequest(ModelState);
             }
 
-            if (project.ProjectMembers.FirstOrDefault(u => u.MemberId == user.Id)?.MemberRole == ProjectRole.Member)
+            var actor = FlowForge.Core.Services.ProjectAccessGuard.GetAcceptedMember(project.ProjectMembers, user.Id);
+            if (actor == null || (actor.MemberRole != ProjectRole.Creator && actor.MemberRole != ProjectRole.Moderator))
             {
-                ModelState.AddModelError("ProjectRole", "You do not have permission to edit this task");
-                return View("Tasks", await taskService.GetAllProjectTasks(user.Id, projectId));
+                TempData["ErrorMessage"] = "You do not have permission to edit this task.";
+                return RedirectToAction("Tasks", new { projectId });
             }
 
             var task = await taskService.GetTaskById(projectId, taskId) ?? throw new KeyNotFoundException();
@@ -241,14 +262,17 @@ namespace FlowForge.UI.Controllers
         [Route("taskState")]
         public async Task<IActionResult> UpdateTaskStatus([FromBody] TaskUpdateStatus taskUpdateStatus)
         {
+            var user = await userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return Unauthorized("User not found");
+            }
             if (taskUpdateStatus is null)
             {
                 return BadRequest("Invalid request");
             }
-            
-            var task = await taskService.GetTaskById(taskUpdateStatus.ProjectId, taskUpdateStatus.TaskId);
 
-            bool updated = await taskService.UpdateTaskStatus(taskUpdateStatus);
+            bool updated = await taskService.UpdateTaskStatus(taskUpdateStatus, user.Id);
 
             if (!updated)
             {
@@ -262,13 +286,14 @@ namespace FlowForge.UI.Controllers
         [Route("[action]")]
         public async Task<IActionResult> MoveTask([FromBody] MoveTaskRequest request)
         {
-            var task = await taskService.GetTaskById(request.ProjectId, request.TaskId);
-            if (task == null) return NotFound();
-
             var user = await userManager.GetUserAsync(User);
             if (user == null)
             {
                 return Unauthorized("User not found");
+            }
+            if (request == null)
+            {
+                return BadRequest("Invalid request");
             }
 
             await taskService.MoveTask(user.Id, request);
@@ -284,18 +309,11 @@ namespace FlowForge.UI.Controllers
             {
                 return Unauthorized("User not found");
             }
+            if (assignRequest == null || !ModelState.IsValid)
+            {
+                return BadRequest(ModelState);
+            }
             assignRequest.UserId = user.Id;
-            if (!ModelState.IsValid)
-            {
-                ModelState.AddModelError("assignTask","Can't Assign the task");
-                return View("Tasks");
-            }
-            var task = await taskService.GetTaskById(assignRequest.ProjectId, assignRequest.TaskId);
-            if (task == null)
-            {
-                return NotFound("Task not found");
-            }
-            var member = await projectService.GetProjectMember(assignRequest.ProjectId, assignRequest.MemberId);
             await taskService.AssignTask(assignRequest);
             return Ok("Task assigned successfully");
         }
@@ -310,10 +328,9 @@ namespace FlowForge.UI.Controllers
                 return Unauthorized("User not found");
             }
 
-            if (!ModelState.IsValid)
+            if (reorderRequest == null || !ModelState.IsValid)
             {
-                ModelState.AddModelError("ReorderTasks", "Invalid reorder request");
-                return View("Tasks", await taskService.GetAllProjectTasks(user.Id, reorderRequest.ProjectId));
+                return BadRequest(ModelState);
             }
 
             await reorderTaskService.ReorderTask(reorderRequest, user.Id);

@@ -1,6 +1,4 @@
-﻿using Microsoft.AspNetCore.Diagnostics;
-using Microsoft.IdentityModel.Tokens;
-using System.Security.Authentication;
+﻿using System.Text.Json;
 
 namespace FlowForge.UI.Middleware
 {
@@ -8,11 +6,27 @@ namespace FlowForge.UI.Middleware
     {
         private readonly RequestDelegate _next;
         private readonly ILogger<ExceptionHandlingMiddleware> _logger;
-        public ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
+        private readonly IWebHostEnvironment _environment;
+
+        public ExceptionHandlingMiddleware(
+            RequestDelegate next,
+            ILogger<ExceptionHandlingMiddleware> logger,
+            IWebHostEnvironment environment)
         {
             _next = next;
             _logger = logger;
+            _environment = environment;
         }
+
+        public static bool IsApiOrAjaxRequest(HttpRequest request)
+        {
+            var accept = request.Headers.Accept.ToString();
+            var requestedWith = request.Headers["X-Requested-With"].ToString();
+            return accept.Contains("application/json", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(requestedWith, "XMLHttpRequest", StringComparison.OrdinalIgnoreCase)
+                || request.ContentType?.Contains("application/json", StringComparison.OrdinalIgnoreCase) == true;
+        }
+
         public async Task InvokeAsync(HttpContext context)
         {
             try
@@ -22,20 +36,47 @@ namespace FlowForge.UI.Middleware
             catch (UnauthorizedAccessException ex)
             {
                 _logger.LogError(ex, "Unauthorized access error occurred.");
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                context.Response.Redirect("/Error?code=403");
+                await HandleExceptionResponse(context, StatusCodes.Status403Forbidden, "Access denied.");
             }
             catch (KeyNotFoundException ex)
             {
                 _logger.LogError(ex, "Resource not found error occurred.");
-                context.Response.StatusCode = StatusCodes.Status404NotFound;
-                context.Response.Redirect("/Error?code=404");
+                await HandleExceptionResponse(context, StatusCodes.Status404NotFound, "Resource not found.");
+            }
+            catch (ArgumentException ex)
+            {
+                _logger.LogWarning(ex, "Invalid request argument.");
+                await HandleExceptionResponse(context, StatusCodes.Status400BadRequest, ex.Message);
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogWarning(ex, "Invalid operation.");
+                await HandleExceptionResponse(context, StatusCodes.Status400BadRequest, ex.Message);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "An unexpected error occurred.");
-                context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-                context.Response.Redirect("/Error?code=500");
+                if (_environment.IsDevelopment() && !IsApiOrAjaxRequest(context.Request))
+                {
+                    throw;
+                }
+                await HandleExceptionResponse(context, StatusCodes.Status500InternalServerError, "An unexpected error occurred.");
+            }
+        }
+
+        private static async Task HandleExceptionResponse(HttpContext context, int statusCode, string message)
+        {
+            if (context.Response.HasStarted) return;
+
+            context.Response.StatusCode = statusCode;
+            if (IsApiOrAjaxRequest(context.Request))
+            {
+                context.Response.ContentType = "application/json";
+                await context.Response.WriteAsync(JsonSerializer.Serialize(new { error = message }));
+            }
+            else
+            {
+                context.Response.Redirect($"/Error?code={statusCode}");
             }
         }
     }

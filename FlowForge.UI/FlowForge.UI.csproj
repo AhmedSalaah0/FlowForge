@@ -12,13 +12,9 @@
 
   <ItemGroup>
     <Compile Remove="Properties\PublishProfiles\**" />
-    <Compile Remove="wwwroot\lib\bootstrap\**" />
     <Content Remove="Properties\PublishProfiles\**" />
-    <Content Remove="wwwroot\lib\bootstrap\**" />
     <EmbeddedResource Remove="Properties\PublishProfiles\**" />
-    <EmbeddedResource Remove="wwwroot\lib\bootstrap\**" />
     <None Remove="Properties\PublishProfiles\**" />
-    <None Remove="wwwroot\lib\bootstrap\**" />
     <_WebToolingArtifacts Remove="Properties\PublishProfiles\**" />
   </ItemGroup>
 
@@ -27,7 +23,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="9.0.9" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.8" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.8">
       <PrivateAssets>all</PrivateAssets>

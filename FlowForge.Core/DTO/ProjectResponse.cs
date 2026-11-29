@@ -22,16 +22,20 @@ public static class ProjectExtensions
 {
     public static ProjectResponse ToProjectResponse(this Project project, Guid userId)
     {
-        var role = project.ProjectMembers?.FirstOrDefault(g => g.MemberId == userId)?.MemberRole;
+        var role = project.ProjectMembers?
+            .FirstOrDefault(g => g.MemberId == userId &&
+                (g.MembershipStatus == MembershipStatus.ACCEPTED || g.MemberRole == ProjectRole.Creator))
+            ?.MemberRole;
         return new ProjectResponse
         {
             ProjectId = project.ProjectId,
             ProjectTitle = project.ProjectTitle,
+            CreatedById = project.CreatedById,
             SelectedColor = project.SelectedColor,
             ProjectMembers = project.ProjectMembers,
             CreatedAt = project.CreatedAt,
             ProjectVisibility = project.ProjectVisibility,
-            UserRole = role ?? ProjectRole.Member,
+            UserRole = role,
         };
     }
 }

@@ -1,11 +1,14 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 
 namespace FlowForge.UI.Controllers
 {
+    [AllowAnonymous]
     [Controller]
     [Route("Error")]
     public class ErrorsController : Controller
     {
+        [HttpGet]
         public IActionResult StatusCode(int code = 500)
         {
             Response.StatusCode = code;

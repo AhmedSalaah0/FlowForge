@@ -25,13 +25,26 @@ namespace FlowForge.Infrastructure.Repositories
         public async Task AddProjectMember(ProjectMember projectMember)
         {
             await _context.ProjectMembers.AddAsync(projectMember);
+            await _context.SaveChangesAsync();
         }
 
-        public Task RejectProjectMember(ProjectMember projectMember)
+        public async Task RejectProjectMember(ProjectMember projectMember)
         {
             projectMember.MembershipStatus = MembershipStatus.REJECTED;
             _context.ProjectMembers.Update(projectMember);
-            return _context.SaveChangesAsync();
+            await _context.SaveChangesAsync();
+        }
+
+        public async Task UpdateProjectMember(ProjectMember projectMember)
+        {
+            _context.ProjectMembers.Update(projectMember);
+            await _context.SaveChangesAsync();
+        }
+
+        public async Task DeleteProjectMember(ProjectMember projectMember)
+        {
+            _context.ProjectMembers.Remove(projectMember);
+            await _context.SaveChangesAsync();
         }
 
         public async Task<bool> RemoveProjectMember(ProjectMember projectMember)

@@ -1,6 +1,7 @@
 using FlowForge.Core.Domain.Entities;
 using FlowForge.Core.Domain.IdentityEntities;
 using FlowForge.Core.DTO;
+using FlowForge.Core.Enums;
 using FlowForge.Core.ServiceContracts;
 using FlowForge.UI.Filters.ActionFilters;
 using Microsoft.AspNetCore.Authorization;
@@ -17,17 +18,18 @@ namespace FlowForge.UI.Controllers
         [Route("/")]
         public async Task<IActionResult> Index()
         {
-            ApplicationUser user = await userManager.FindByNameAsync(User.Identity.Name);
-            var Tasks = await projectService.GetProjects(user.Id);
+            var user = await userManager.GetUserAsync(User);
+            if (user == null) return Unauthorized();
+            var projects = await projectService.GetProjects(user.Id);
 
-            var Notifications = await notificationService.GetNotifications(user.Id);
-            ViewBag.Notifications = Notifications;
-             if (Tasks == null)
+            var notifications = await notificationService.GetNotifications(user.Id);
+            ViewBag.Notifications = notifications;
+            if (projects == null)
             {
                 return BadRequest("Error");
             }
 
-            return View(Tasks);
+            return View(projects);
         }
         
         [HttpGet]
@@ -46,10 +48,10 @@ namespace FlowForge.UI.Controllers
             {
                 return BadRequest();
             }
-            var user = await userManager.FindByNameAsync(User.Identity.Name);
+            var user = await userManager.GetUserAsync(User);
             if (user == null)
             {
-                return BadRequest("User not found");
+                return Unauthorized("User not found");
             }
             projectAddRequest.CreatedById = user.Id;
             await projectService.CreateProject(projectAddRequest);
@@ -59,50 +61,59 @@ namespace FlowForge.UI.Controllers
         [HttpGet]
         [Route("projects/Edit")]
         [TypeFilter(typeof(SetColorOptionsFilter))]
-
         public async Task<IActionResult> EditProject(Guid projectId)
         {
             if (projectId == Guid.Empty)
             {
-                ModelState.AddModelError("ProjectId", "Project ID cannot be empty");
+                return BadRequest("Project ID cannot be empty");
             }
-            var user = await userManager.FindByEmailAsync(User.Identity.Name);
+            var user = await userManager.GetUserAsync(User);
             if (user == null)
             {
-                return BadRequest();
+                return Unauthorized();
             }    
             var project = await projectService.GetProjectById(user.Id, projectId);
             if (project == null)
             {
-                ModelState.AddModelError("ProjectId", "Project not found");
-                return View("Index", await projectService.GetProjects(user.Id));
+                return NotFound("Project not found");
             }
 
-            if (project.ProjectMembers.FirstOrDefault(u => u.MemberId == user.Id).MemberRole != Core.Enums.ProjectRole.Creator)
+            var member = project.ProjectMembers?.FirstOrDefault(u =>
+                u.MemberId == user.Id &&
+                (u.MembershipStatus == MembershipStatus.ACCEPTED || u.MemberRole == ProjectRole.Creator));
+            if (member == null || (member.MemberRole != ProjectRole.Creator && member.MemberRole != ProjectRole.Moderator))
             {
-                ModelState.AddModelError("ProjectId", "You do not have permission to edit this project");
-                return View("Index", await projectService.GetProjects(user.Id));
+                TempData["ErrorMessage"] = "You do not have permission to edit this project.";
+                return RedirectToAction("Index");
             }
             return View("EditProject", project);
         }
 
         [HttpPost]
         [Route("projects/Edit")]
+        [TypeFilter(typeof(SetColorOptionsFilter))]
         public async Task<IActionResult> EditProject(Guid projectId, ProjectUpdateRequest projectUpdateRequest)
         {
+            var effectiveProjectId = projectId != Guid.Empty ? projectId : projectUpdateRequest.ProjectId;
             if (!ModelState.IsValid)
             {
                 ViewBag.Errors = ModelState.Values.SelectMany(e => e.Errors)
                     .Select(m => m.ErrorMessage);
-                return View();
+                return View("EditProject", new ProjectResponse
+                {
+                    ProjectId = effectiveProjectId,
+                    ProjectTitle = projectUpdateRequest.ProjectTitle,
+                    SelectedColor = projectUpdateRequest.SelectedColor
+                });
             }
-            var user = await userManager.FindByEmailAsync(User.Identity?.Name);
+            var user = await userManager.GetUserAsync(User);
             if (user == null)
             {
-                return BadRequest();
+                return Unauthorized();
             }
+            projectUpdateRequest.ProjectId = effectiveProjectId;
             projectUpdateRequest.UserId = user.Id;
-            await projectService.UpdateProject(projectId, projectUpdateRequest);
+            await projectService.UpdateProject(effectiveProjectId, projectUpdateRequest);
             return RedirectToAction("Index");
         }
 
@@ -110,21 +121,38 @@ namespace FlowForge.UI.Controllers
         [Route("delete/{projectId}")]
         public async Task<IActionResult> DeleteProject(Guid projectId)
         {
-            var user = await userManager.FindByEmailAsync(User.Identity.Name);
+            var user = await userManager.GetUserAsync(User);
             if (user is null)
             {
-                return BadRequest();
+                return Unauthorized();
             }    
             var project = await projectService.GetProjectById(user.Id, projectId);
             if (project == null)
             {
-                return BadRequest();
+                return NotFound();
             }
             bool result = await projectService.DeleteProject(user.Id, projectId);
             if (!result)
             {
-                ModelState.AddModelError("ProjectId", "Failed to delete project");
-                return View("Index", await projectService.GetProjects(user.Id));
+                TempData["ErrorMessage"] = "Failed to delete project.";
+                return RedirectToAction("Index");
+            }
+            return RedirectToAction("Index");
+        }
+
+        [HttpPost]
+        [Route("leave/{projectId}")]
+        public async Task<IActionResult> LeaveProject(Guid projectId)
+        {
+            var user = await userManager.GetUserAsync(User);
+            if (user is null)
+            {
+                return Unauthorized();
+            }
+            bool result = await projectService.LeaveProject(user.Id, projectId);
+            if (!result)
+            {
+                TempData["ErrorMessage"] = "Failed to leave project.";
             }
             return RedirectToAction("Index");
         }
@@ -132,24 +160,34 @@ namespace FlowForge.UI.Controllers
         [HttpPost]
         public async Task<IActionResult> JoinProject(Guid projectId)
         {
-            var user = await userManager.FindByEmailAsync(User.Identity.Name);
+            var user = await userManager.GetUserAsync(User);
             if (user is null)
             {
-                return BadRequest();
+                return Unauthorized();
             }
-            var result = projectService.AddProjectMember(new ProjectMemberAddRequest
+            var project = await projectService.GetProjectById(user.Id, projectId);
+            if (project == null)
+            {
+                return NotFound();
+            }
+            if (project.ProjectVisibility != ProjectVisibility.Public)
+            {
+                return Forbid();
+            }
+            var result = await projectService.AddProjectMember(new ProjectMemberAddRequest
             {
                 ProjectId = projectId,
                 MemberId = user.Id,
-                MemberRole = Core.Enums.ProjectRole.Member
+                MemberRole = ProjectRole.Member
             });
-            if (!result.Result)
+            if (!result)
             {
-                ModelState.AddModelError("ProjectId", "Failed to join project");
-                return View("Index", await projectService.GetProjects(user.Id));
+                TempData["ErrorMessage"] = "Failed to join project.";
+                return RedirectToAction("Index");
             }
-            return RedirectToAction("Index");
+            return RedirectToAction("Tasks", "Tasks", new { projectId });
         }
+
         [HttpPost]
         [Route("change-visibility")]
         public async Task<IActionResult> ChangeVisibility(ChangeVisibilityRequest ChangeVisibilityRequest)
@@ -162,41 +200,28 @@ namespace FlowForge.UI.Controllers
 
             if (!ModelState.IsValid)
             {
-                ViewBag.Errors = ModelState.Values.SelectMany(e => e.Errors)
-                    .Select(m => m.ErrorMessage);
-                ViewBag.ProjectId = ChangeVisibilityRequest.ProjectId;
-                return View("~/Views/Tasks/Tasks.cshtml", await taskService.GetAllProjectTasks(user.Id, ChangeVisibilityRequest.ProjectId));
+                TempData["ErrorMessage"] = "Invalid visibility request.";
+                return RedirectToAction("Tasks", "Tasks", new { projectId = ChangeVisibilityRequest.ProjectId });
             }
 
             try
             {
                 ChangeVisibilityRequest.UserId = user.Id;
                 await projectService.ChangeVisibility(ChangeVisibilityRequest);
-                ViewBag.Visibility = ChangeVisibilityRequest.ProjectVisibility;
-
-                return RedirectToAction("Tasks", "Tasks", new
-                {
-                    projectId = ChangeVisibilityRequest.ProjectId
-                });
             }
-            catch (ArgumentException ex)
+            catch (Exception ex) when (ex is ArgumentException or UnauthorizedAccessException)
             {
-                ModelState.AddModelError(string.Empty, ex.Message);
-            }
-            catch (UnauthorizedAccessException ex)
-            {
-                ModelState.AddModelError(string.Empty, ex.Message);
+                TempData["ErrorMessage"] = ex.Message;
             }
             catch (Exception)
             {
-                ModelState.AddModelError(string.Empty, "An unexpected error occurred while changing project visibility.");
+                TempData["ErrorMessage"] = "An unexpected error occurred while changing project visibility.";
             }
-            var project = await projectService.GetProjectById(user.Id, ChangeVisibilityRequest.ProjectId);
 
-            ViewBag.Visibility = project.ProjectVisibility;
-            ViewBag.ProjectId = ChangeVisibilityRequest.ProjectId;
-
-            return View("~/Views/Tasks/Tasks.cshtml", await taskService.GetAllProjectTasks(user.Id, ChangeVisibilityRequest.ProjectId));
+            return RedirectToAction("Tasks", "Tasks", new
+            {
+                projectId = ChangeVisibilityRequest.ProjectId
+            });
         }
     }
 }

@@ -24,8 +24,10 @@
                     <select asp-for="MemberRole" class="form-select bg-secondary text-white border-0">
                         <option value="">Select Role</option>
                         <option value="Member">Member</option>
-                        <option value="Moderator">Moderator</option>
-                        <option value="Admin">Admin</option>
+                        @if (ViewBag.CallerRole is FlowForge.Core.Enums.ProjectRole callerRole && callerRole == FlowForge.Core.Enums.ProjectRole.Creator)
+                        {
+                            <option value="Moderator">Moderator</option>
+                        }
                     </select>
                     <span asp-validation-for="MemberRole" class="text-danger"></span>
                 </div>

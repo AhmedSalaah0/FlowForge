@@ -14,5 +14,7 @@ namespace FlowForge.Core.Domain.RepositoryContract
         Task<bool> RemoveProjectMember(ProjectMember projectMember);
         Task AcceptProjectMember(ProjectMember projectMember);
         Task RejectProjectMember(ProjectMember projectMember);
+        Task UpdateProjectMember(ProjectMember projectMember);
+        Task DeleteProjectMember(ProjectMember projectMember);
     }
 }
