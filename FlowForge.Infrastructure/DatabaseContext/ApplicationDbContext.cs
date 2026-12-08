@@ -1,12 +1,13 @@
 ﻿using FlowForge.Core.Domain.Entities;
 using FlowForge.Core.Domain.IdentityEntities;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace FlowForge.Infrastructure.DatabaseContext
 {
-    public class ApplicationDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, Guid>
+    public class ApplicationDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, Guid>, IDataProtectionKeyContext
     {
         public ApplicationDbContext(DbContextOptions options) : base(options) { }
         public virtual DbSet<Project> Projects { get; set; }
@@ -14,6 +15,8 @@ namespace FlowForge.Infrastructure.DatabaseContext
         public virtual DbSet<ProjectSection> Sections { get; set; }
         public virtual DbSet<ProjectMember> ProjectMembers { get; set; }
         public virtual DbSet<Notification> Notifications { get; set; }
+        public virtual DbSet<UserAiSettings> UserAiSettings { get; set; }
+        public DbSet<DataProtectionKey> DataProtectionKeys { get; set; } = null!;
 
         protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
         {
@@ -135,6 +138,38 @@ namespace FlowForge.Infrastructure.DatabaseContext
                 .HasOne(n => n.Project)
                 .WithMany()
                 .HasForeignKey(n => n.ProjectId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<UserAiSettings>().ToTable("UserAiSettings").HasKey(s => s.UserId);
+
+            modelBuilder.Entity<UserAiSettings>()
+                .Property(s => s.Provider)
+                .IsRequired();
+
+            modelBuilder.Entity<UserAiSettings>()
+                .Property(s => s.EncryptedApiKey)
+                .HasMaxLength(4096);
+
+            modelBuilder.Entity<UserAiSettings>()
+                .Property(s => s.KeyHint)
+                .HasMaxLength(32);
+
+            modelBuilder.Entity<UserAiSettings>()
+                .Property(s => s.Model)
+                .HasMaxLength(200);
+
+            modelBuilder.Entity<UserAiSettings>()
+                .Property(s => s.CustomEndpoint)
+                .HasMaxLength(500);
+
+            modelBuilder.Entity<UserAiSettings>()
+                .Property(s => s.UpdatedAtUtc)
+                .IsRequired();
+
+            modelBuilder.Entity<UserAiSettings>()
+                .HasOne(s => s.User)
+                .WithOne()
+                .HasForeignKey<UserAiSettings>(s => s.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         }
 
