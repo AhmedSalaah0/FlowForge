@@ -123,6 +123,7 @@
             </div>
             <div class="pop-menu-list">
                 <a class="pop-item" asp-controller="Account" asp-action="Profile">Profile &amp; Security</a>
+                <a class="pop-item" asp-controller="AI" asp-action="Settings">AI Settings</a>
                 <form asp-controller="Account" asp-action="Logout" method="post" class="m-0">
                     @Html.AntiForgeryToken()
                     <button type="submit" class="pop-item danger">Sign out</button>

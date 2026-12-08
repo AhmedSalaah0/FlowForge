@@ -6,8 +6,10 @@ using FlowForge.Core.ServiceContracts;
 using FlowForge.Core.Services;
 using FlowForge.Infrastructure.DatabaseContext;
 using FlowForge.Infrastructure.Repositories;
+using FlowForge.Infrastructure.Services;
 using FlowForge.UI.Middleware;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.UI.Services;
@@ -62,6 +64,10 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
         options.EnableDetailedErrors();
     }
 });
+
+builder.Services.AddDataProtection()
+    .PersistKeysToDbContext<ApplicationDbContext>()
+    .SetApplicationName("FlowForge");
 
 var logPath = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "app.log");
 Log.Logger = new LoggerConfiguration()
@@ -155,10 +161,24 @@ builder.Services.AddScoped<ISectionService, SectionService>();
 builder.Services.AddScoped<IProjectMemberService, ProjectMemberService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<IReorderTaskService, ReorderTaskService>();
+builder.Services.AddScoped<IUserAiSettingsRepository, UserAiSettingsRepository>();
+builder.Services.AddSingleton<IApiKeyProtector, DataProtectionApiKeyProtector>();
+builder.Services.AddScoped<IUserAiSettingsService, UserAiSettingsService>();
 builder.Services.AddTransient<IEmailSender, EmailService>();
+var openRouterTimeoutSeconds = builder.Configuration.GetValue<int?>("OpenRouter:TimeoutSeconds") ?? 120;
+if (openRouterTimeoutSeconds < 15)
+{
+    openRouterTimeoutSeconds = 15;
+}
 builder.Services.AddHttpClient<IAIService, AIService>(client =>
 {
-    client.Timeout = TimeSpan.FromSeconds(60);
+    client.Timeout = TimeSpan.FromSeconds(openRouterTimeoutSeconds);
+})
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    AllowAutoRedirect = false,
+    PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+    ConnectCallback = AiEndpointValidator.ConnectWithSsrfValidationAsync
 });
 builder.Services.AddHostedService<FlowForge.Infrastructure.Services.ScheduledTaskHostedService>();
 
