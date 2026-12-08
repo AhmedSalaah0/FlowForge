@@ -137,6 +137,12 @@ textarea {
   background: var(--border-hairline);
 }
 
+.ff-landing-nav-desktop {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .ff-nav-tab {
   display: inline-flex;
   align-items: center;
@@ -365,6 +371,14 @@ textarea {
 
 .ff-btn-success:hover:not(:disabled) {
   background: rgba(45, 164, 78, 0.24);
+}
+
+.ff-btn-primary:disabled,
+.ff-btn-ghost:disabled,
+.ff-btn-danger:disabled,
+.ff-btn-success:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .ff-btn-sm {
@@ -1223,5 +1237,11 @@ textarea {
     border-radius: 0;
     z-index: 270;
     overflow-y: auto;
+  }
+}
+
+@media (max-width: 680px) {
+  .ff-landing-nav-desktop {
+    display: none;
   }
 }

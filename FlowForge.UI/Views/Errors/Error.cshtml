@@ -18,7 +18,7 @@
             <div style="font-size:40px; font-weight:700; color:var(--status-overdue); margin-bottom:6px;">500</div>
             <h1 class="ff-page-title" style="margin-bottom:8px;">Something went wrong</h1>
             <p class="ff-page-subtitle" style="margin-bottom:18px;">An unexpected server error occurred. Please try again later.</p>
-            <a href="/" class="ff-btn-primary" style="width:100%;">Back to Projects</a>
+            <a href="/" class="ff-btn-primary" style="width:100%;">@(User.Identity?.IsAuthenticated == true ? "Back to Projects" : "Back to Home")</a>
         </div>
     </div>
 </body>

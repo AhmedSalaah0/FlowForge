@@ -18,7 +18,7 @@
             <div style="font-size:40px; font-weight:700; color:var(--status-amber); margin-bottom:6px;">404</div>
             <h1 class="ff-page-title" style="margin-bottom:8px;">Page Not Found</h1>
             <p class="ff-page-subtitle" style="margin-bottom:18px;">The page you're looking for doesn't exist or was moved.</p>
-            <a href="/" class="ff-btn-primary" style="width:100%;">Back to Projects</a>
+            <a href="/" class="ff-btn-primary" style="width:100%;">@(User.Identity?.IsAuthenticated == true ? "Back to Projects" : "Back to Home")</a>
         </div>
     </div>
 </body>

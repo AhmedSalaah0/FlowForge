@@ -18,7 +18,7 @@
             <div style="font-size:40px; font-weight:700; color:var(--status-overdue); margin-bottom:6px;">403</div>
             <h1 class="ff-page-title" style="margin-bottom:8px;">Access Denied</h1>
             <p class="ff-page-subtitle" style="margin-bottom:18px;">You don't have permission to access this resource.</p>
-            <a href="/" class="ff-btn-primary" style="width:100%;">Back to Projects</a>
+            <a href="/" class="ff-btn-primary" style="width:100%;">@(User.Identity?.IsAuthenticated == true ? "Back to Projects" : "Back to Home")</a>
         </div>
     </div>
 </body>

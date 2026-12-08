@@ -1,0 +1,490 @@
+@{
+    var isAuthenticated = User.Identity?.IsAuthenticated ?? false;
+    ViewBag.FullTitle = "FlowForge — AI-Powered Project & Task Workspace";
+    ViewBag.MetaDescription = "Organize projects, drag-and-drop tasks, automate recurring schedules, collaborate in real time, and plan faster with FlowForge's Preview & Apply AI Task Assistant.";
+}
+
+@section Styles {
+    <link href="~/landing.css" rel="stylesheet" asp-append-version="true" />
+}
+
+<div class="ff-landing">
+    <div class="ff-landing-grid-bg" aria-hidden="true"></div>
+
+    <!-- HERO -->
+    <section class="ff-hero">
+        <div class="ff-landing-container">
+            <div class="ff-eyebrow">
+                <span class="ff-eyebrow-dot" aria-hidden="true"></span>
+                <span>AI Task Assistant · Real-Time Boards · Team Workspaces</span>
+            </div>
+
+            <h1 class="ff-hero-title">
+                Plan projects at the <span class="ff-hero-title-accent">speed of thought.</span>
+            </h1>
+
+            <p class="ff-hero-sub">
+                FlowForge combines crisp drag-and-drop task boards, live SignalR collaboration,
+                recurring schedules, and an AI assistant that proposes structured changes you review before applying.
+            </p>
+
+            <div class="ff-hero-actions">
+                @if (isAuthenticated)
+                {
+                    <a asp-controller="Projects" asp-action="Index" class="ff-btn-primary ff-btn-lg">
+                        Open your projects
+                        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
+                    </a>
+                }
+                else
+                {
+                    <a asp-controller="Account" asp-action="Register" class="ff-btn-primary ff-btn-lg">
+                        Get started free
+                        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
+                    </a>
+                    <a asp-controller="Account" asp-action="Login" class="ff-btn-ghost ff-btn-lg">Sign in</a>
+                }
+            </div>
+
+            <div class="ff-hero-meta">
+                <span>
+                    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12" /></svg>
+                    Free to start
+                </span>
+                <span>
+                    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12" /></svg>
+                    Real-time SignalR sync
+                </span>
+                <span>
+                    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12" /></svg>
+                    Bring Your Own AI Key (BYOK)
+                </span>
+            </div>
+
+            <!-- Interactive Product Showcase -->
+            <div class="ff-showcase-frame" aria-label="FlowForge workspace preview">
+                <div class="ff-showcase-topbar">
+                    <div class="ff-window-dots" aria-hidden="true">
+                        <i></i><i></i><i></i>
+                    </div>
+                    <div class="ff-showcase-title-pill">
+                        <span class="ff-showcase-color-dot"></span>
+                        <span>Product Launch v2.0</span>
+                    </div>
+                    <div class="ff-showcase-meta-pills">
+                        <span class="ff-mini-pill">4 Members</span>
+                        <span class="ff-mini-pill ff-mini-pill-live">Live Sync</span>
+                    </div>
+                </div>
+
+                <div class="ff-showcase-body">
+                    <!-- Left: Mock Board -->
+                    <div class="ff-mock-board">
+                        <div class="ff-mock-section">
+                            <div class="ff-mock-section-head">
+                                <span>Backend &amp; Infrastructure</span>
+                                <span class="ff-mock-count">2</span>
+                            </div>
+                            <div id="mockBackendList">
+                                <div class="ff-mock-task">
+                                    <div class="ff-mock-task-left">
+                                        <span class="ff-status-dot done" title="Completed"></span>
+                                        <span class="ff-mock-task-title is-done">Set up SignalR notification hub</span>
+                                    </div>
+                                    <div class="ff-mock-task-tags">
+                                        <span class="ff-mock-chip">@@Ahmed</span>
+                                    </div>
+                                </div>
+                                <div class="ff-mock-task">
+                                    <div class="ff-mock-task-left">
+                                        <span class="ff-status-dot progress" title="In Progress"></span>
+                                        <span class="ff-mock-task-title">Add per-user encrypted AI settings</span>
+                                    </div>
+                                    <div class="ff-mock-task-tags">
+                                        <span class="ff-mock-chip">@@Ahmed</span>
+                                        <span class="ff-mock-chip ff-mock-chip-sched">Dec 4 · 14:00</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="ff-mock-section">
+                            <div class="ff-mock-section-head">
+                                <span>Launch Checklist</span>
+                                <span class="ff-mock-count" id="mockLaunchCount">1</span>
+                            </div>
+                            <div id="mockLaunchList">
+                                <div class="ff-mock-task">
+                                    <div class="ff-mock-task-left">
+                                        <span class="ff-status-dot pending" title="Pending"></span>
+                                        <span class="ff-mock-task-title">Publish release notes &amp; changelog</span>
+                                    </div>
+                                    <div class="ff-mock-task-tags">
+                                        <span class="ff-mock-chip">@@Omar</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right: AI Preview & Apply Panel -->
+                    <div class="ff-mock-ai">
+                        <div>
+                            <div class="ff-mock-ai-head">
+                                <span class="ff-mock-ai-title">
+                                    <span style="color:var(--accent);">✦</span>
+                                    AI Task Assistant
+                                </span>
+                                <span class="ff-mini-pill">Preview &amp; Apply</span>
+                            </div>
+
+                            <div style="margin-top:12px; display:flex; flex-direction:column; gap:10px;">
+                                <div class="ff-mock-ai-prompt">
+                                    "Add QA sign-off for Sara in Launch Checklist, plus a recurring weekly Friday release sync."
+                                </div>
+
+                                <div class="ff-mock-ai-diff">
+                                    <div class="ff-mock-diff-label">
+                                        <span>Proposed changes</span>
+                                        <span style="color:var(--text-muted); font-weight:500;">Select to apply</span>
+                                    </div>
+
+                                    <label class="ff-mock-diff-item">
+                                        <input type="checkbox" class="ff-mock-op-cb" checked data-title="Run end-to-end QA &amp; regression pass" data-assignee="@@Sara" data-sched="Dec 6 · 10:00" />
+                                        <div>
+                                            <span class="ff-mock-diff-text"><span class="ff-diff-op create">+ CREATE</span>Run end-to-end QA &amp; regression pass</span>
+                                            <span class="ff-mock-diff-sub">Launch Checklist · @@Sara · Dec 6</span>
+                                        </div>
+                                    </label>
+
+                                    <label class="ff-mock-diff-item">
+                                        <input type="checkbox" class="ff-mock-op-cb" checked data-title="Weekly release readiness sync" data-assignee="@@Team" data-sched="Fri 09:00 ↻ Weekly" />
+                                        <div>
+                                            <span class="ff-mock-diff-text"><span class="ff-diff-op create">+ CREATE</span>Weekly release readiness sync</span>
+                                            <span class="ff-mock-diff-sub">Launch Checklist · Recurring Weekly</span>
+                                        </div>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="ff-mock-ai-foot">
+                            <span class="ff-mock-ai-status" id="mockAiStatus" aria-live="polite">Try it: preview updates live</span>
+                            <button type="button" class="ff-btn-primary ff-btn-sm" id="mockApplyBtn">Apply Selected (2)</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- FEATURES BENTO GRID -->
+    <section class="ff-section" id="features">
+        <div class="ff-landing-container">
+            <div class="ff-section-head">
+                <div class="ff-section-kicker">Features</div>
+                <h2 class="ff-section-title">Everything your team needs to move from idea to done.</h2>
+                <p class="ff-section-desc">
+                    Built for speed and clarity—without bloated menus, sluggish reloads, or rigid templates.
+                </p>
+            </div>
+
+            <div class="ff-bento-grid">
+                <article class="ff-feature-card">
+                    <div class="ff-feature-icon" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10.7l-5 3.8L16.8 21 12 17.4 7.2 21 9 14.5l-5-3.8 6.1-1.9L12 3z" /></svg>
+                    </div>
+                    <h3>Preview &amp; Apply AI Assistant</h3>
+                    <p>
+                        Describe what you want to plan, reorganize, or assign in natural language. FlowForge proposes structured section and task diffs that you selectively approve—never blind edits.
+                    </p>
+                </article>
+
+                <article class="ff-feature-card">
+                    <div class="ff-feature-icon" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /></svg>
+                    </div>
+                    <h3>Drag-and-Drop Precision</h3>
+                    <p>
+                        Organize work into custom sections and reorder tasks seamlessly across columns using decimal-precision ordering that stays fast and conflict-free.
+                    </p>
+                </article>
+
+                <article class="ff-feature-card">
+                    <div class="ff-feature-icon" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" /></svg>
+                    </div>
+                    <h3>Real-Time Sync &amp; Notifications</h3>
+                    <p>
+                        Powered by SignalR. Task updates, project invitations, and schedule reminders stream instantly to your team with a built-in notification center.
+                    </p>
+                </article>
+
+                <article class="ff-feature-card">
+                    <div class="ff-feature-icon" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
+                    </div>
+                    <h3>Scheduled &amp; Recurring Tasks</h3>
+                    <p>
+                        Set due dates and automate daily, weekly, bi-weekly, or monthly recurring routines with background reminder tracking so nothing slips through the cracks.
+                    </p>
+                </article>
+
+                <article class="ff-feature-card">
+                    <div class="ff-feature-icon" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
+                    </div>
+                    <h3>Roles &amp; Project Visibility</h3>
+                    <p>
+                        Invite collaborators with Creator, Moderator, or Member permissions and switch any workspace between Private and Public with a single click.
+                    </p>
+                </article>
+
+                <article class="ff-feature-card">
+                    <div class="ff-feature-icon" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+                    </div>
+                    <h3>Focused, Distraction-Free UI</h3>
+                    <p>
+                        A dark-first workspace engineered for high contrast and low eye strain, keeping tasks, assignees, and schedules scannable at a glance.
+                    </p>
+                </article>
+            </div>
+        </div>
+    </section>
+
+    <!-- AI & BYOK SPOTLIGHT -->
+    <section class="ff-section" id="ai-assistant">
+        <div class="ff-landing-container">
+            <div class="ff-section-head">
+                <div class="ff-section-kicker">AI Architecture</div>
+                <h2 class="ff-section-title">Your API key. Live model choice. Transparent reasoning.</h2>
+                <p class="ff-section-desc">
+                    Connect your own provider key for dedicated rate limits, pick live models from your subscription, and watch step-by-step reasoning progress before reviewing board diffs.
+                </p>
+            </div>
+
+            <div class="ff-ai-grid">
+                <div class="ff-ai-tier">
+                    <span class="ff-tier-badge">Preview &amp; Apply</span>
+                    <h3>Board-Aware AI Planning</h3>
+                    <p>
+                        Ask the assistant in plain English and inspect every proposed section, task, assignee, and schedule—alongside live reasoning steps as the model plans.
+                    </p>
+                    <ul class="ff-check-list">
+                        <li>
+                            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12" /></svg>
+                            Reads live sections, tasks, and team members
+                        </li>
+                        <li>
+                            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12" /></svg>
+                            Live reasoning step viewer for thinking models
+                        </li>
+                        <li>
+                            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12" /></svg>
+                            Safe Preview &amp; Apply with per-task checkboxes
+                        </li>
+                    </ul>
+                </div>
+
+                <div class="ff-ai-tier ff-ai-tier-featured">
+                    <span class="ff-tier-badge">Bring Your Own Key</span>
+                    <h3>Dedicated Quotas &amp; Live Models</h3>
+                    <p>
+                        Connect your personal API key so you never share rate limits or credits with anyone else. Fetch your provider's live model catalog or point to any OpenAI-compatible HTTPS endpoint.
+                    </p>
+                    <ul class="ff-check-list">
+                        <li>
+                            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12" /></svg>
+                            Per-user encrypted key storage in SQL Server
+                        </li>
+                        <li>
+                            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12" /></svg>
+                            Dynamic model discovery from your active API key
+                        </li>
+                        <li>
+                            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12" /></svg>
+                            Test connections or rotate/remove keys anytime
+                        </li>
+                    </ul>
+                    <div class="ff-provider-chips" aria-label="Supported AI providers">
+                        <span class="ff-provider-chip">OpenRouter</span>
+                        <span class="ff-provider-chip">OpenAI</span>
+                        <span class="ff-provider-chip">Google Gemini</span>
+                        <span class="ff-provider-chip">Anthropic Claude</span>
+                        <span class="ff-provider-chip">Custom OpenAI-Compatible</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- HOW IT WORKS -->
+    <section class="ff-section" id="how-it-works">
+        <div class="ff-landing-container">
+            <div class="ff-section-head">
+                <div class="ff-section-kicker">Workflow</div>
+                <h2 class="ff-section-title">From blank slate to active board in under a minute.</h2>
+            </div>
+
+            <div class="ff-steps-grid">
+                <div class="ff-step-card">
+                    <span class="ff-step-num">01</span>
+                    <h3>Create a workspace</h3>
+                    <p>
+                        Spin up a color-coded project, set Public or Private visibility, and invite teammates with clear roles.
+                    </p>
+                </div>
+
+                <div class="ff-step-card">
+                    <span class="ff-step-num">02</span>
+                    <h3>Plan manually or with AI</h3>
+                    <p>
+                        Add sections and tasks directly, or ask the AI Task Assistant to draft your roadmap, assignees, and recurring schedules.
+                    </p>
+                </div>
+
+                <div class="ff-step-card">
+                    <span class="ff-step-num">03</span>
+                    <h3>Execute in real time</h3>
+                    <p>
+                        Drag tasks across sections, track completion status, and stay synced with instant SignalR notifications.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- FINAL CTA -->
+    <section class="ff-cta-wrap">
+        <div class="ff-landing-container">
+            <div class="ff-cta-card">
+                <h2>Ready to forge a smoother workflow?</h2>
+                <p>
+                    Create your free FlowForge account and launch your first AI-assisted project board in seconds.
+                </p>
+                <div class="ff-hero-actions" style="margin-bottom:0;">
+                    @if (isAuthenticated)
+                    {
+                        <a asp-controller="Projects" asp-action="Index" class="ff-btn-primary ff-btn-lg">Go to Projects</a>
+                    }
+                    else
+                    {
+                        <a asp-controller="Account" asp-action="Register" class="ff-btn-primary ff-btn-lg">Create free account</a>
+                        <a asp-controller="Account" asp-action="Login" class="ff-btn-ghost ff-btn-lg">Sign in</a>
+                    }
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- FOOTER -->
+    <footer class="ff-footer">
+        <div class="ff-landing-container ff-footer-inner">
+            <div style="display:flex; align-items:center; gap:10px;">
+                <img src="~/favicon.svg" asp-append-version="true" alt="" width="20" height="20" />
+                <span style="font-size:13px; font-weight:600; color:var(--text-primary);">FlowForge</span>
+                <span class="ff-footer-copy">· Project &amp; task management with AI</span>
+            </div>
+            <div class="ff-footer-links">
+                <a href="#features">Features</a>
+                <a href="#ai-assistant">AI Assistant</a>
+                @if (isAuthenticated)
+                {
+                    <a asp-controller="Projects" asp-action="Index">Projects</a>
+                }
+                else
+                {
+                    <a asp-controller="Account" asp-action="Login">Sign in</a>
+                    <a asp-controller="Account" asp-action="Register">Register</a>
+                }
+            </div>
+        </div>
+    </footer>
+</div>
+
+@section Scripts {
+    <script>
+        (() => {
+            const applyBtn = document.getElementById('mockApplyBtn');
+            const statusEl = document.getElementById('mockAiStatus');
+            const launchList = document.getElementById('mockLaunchList');
+            const launchCount = document.getElementById('mockLaunchCount');
+            const checkboxes = Array.from(document.querySelectorAll('.ff-mock-op-cb'));
+            if (!applyBtn || !launchList || !checkboxes.length) return;
+
+            let applied = false;
+            const baseCount = 1;
+
+            function syncButton() {
+                if (applied) {
+                    applyBtn.textContent = 'Reset Preview';
+                    applyBtn.disabled = false;
+                    return;
+                }
+                const selectedCount = checkboxes.filter((cb) => cb.checked).length;
+                applyBtn.textContent = selectedCount > 0 ? `Apply Selected (${selectedCount})` : 'Select a change';
+                applyBtn.disabled = selectedCount === 0;
+            }
+
+            checkboxes.forEach((cb) => cb.addEventListener('change', syncButton));
+
+            applyBtn.addEventListener('click', () => {
+                if (applied) {
+                    launchList.querySelectorAll('.ff-mock-task-new').forEach((el) => el.remove());
+                    launchCount.textContent = String(baseCount);
+                    checkboxes.forEach((cb) => { cb.disabled = false; });
+                    statusEl.textContent = 'Try it: preview updates live';
+                    statusEl.classList.remove('applied');
+                    applied = false;
+                    syncButton();
+                    return;
+                }
+
+                const chosen = checkboxes.filter((cb) => cb.checked);
+                if (!chosen.length) return;
+
+                chosen.forEach((cb) => {
+                    const row = document.createElement('div');
+                    row.className = 'ff-mock-task ff-mock-task-new';
+
+                    const left = document.createElement('div');
+                    left.className = 'ff-mock-task-left';
+                    const dot = document.createElement('span');
+                    dot.className = 'ff-status-dot pending';
+                    const title = document.createElement('span');
+                    title.className = 'ff-mock-task-title';
+                    title.textContent = cb.dataset.title || '';
+                    left.append(dot, title);
+
+                    const tags = document.createElement('div');
+                    tags.className = 'ff-mock-task-tags';
+                    if (cb.dataset.assignee) {
+                        const chip = document.createElement('span');
+                        chip.className = 'ff-mock-chip';
+                        chip.textContent = cb.dataset.assignee;
+                        tags.appendChild(chip);
+                    }
+                    if (cb.dataset.sched) {
+                        const sched = document.createElement('span');
+                        sched.className = 'ff-mock-chip ff-mock-chip-sched';
+                        sched.textContent = cb.dataset.sched;
+                        tags.appendChild(sched);
+                    }
+
+                    row.append(left, tags);
+                    launchList.appendChild(row);
+                });
+
+                launchCount.textContent = String(baseCount + chosen.length);
+                checkboxes.forEach((cb) => { cb.disabled = true; });
+                statusEl.textContent = `Applied ${chosen.length} task${chosen.length === 1 ? '' : 's'} to board`;
+                statusEl.classList.add('applied');
+                applied = true;
+                syncButton();
+            });
+
+            syncButton();
+        })();
+    </script>
+}
