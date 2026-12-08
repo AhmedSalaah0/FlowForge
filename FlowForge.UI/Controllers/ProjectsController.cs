@@ -15,7 +15,10 @@ namespace FlowForge.UI.Controllers
     [Authorize]
     public class ProjectsController(IProjectService projectService, ITaskService taskService, INotificationService notificationService, UserManager<ApplicationUser> userManager) : Controller
     {
-        [Route("/")]
+        [HttpGet("")]
+        [HttpHead("")]
+        [HttpGet("Index")]
+        [HttpHead("Index")]
         public async Task<IActionResult> Index()
         {
             var user = await userManager.GetUserAsync(User);
