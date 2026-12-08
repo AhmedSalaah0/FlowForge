@@ -19,8 +19,17 @@ public class AiPreviewResponse
 {
     public bool IsClarification { get; set; }
     public bool SaveToHistory { get; set; } = true;
+    public bool RequiresConfiguration { get; set; }
     public string? Reply { get; set; }
+    public string? Reasoning { get; set; }
     public List<AiSectionOperationDto> Sections { get; set; } = [];
+}
+
+public sealed class AiStreamEventDto
+{
+    public string Type { get; init; } = string.Empty; // "status" | "reasoning" | "result" | "error"
+    public string? Text { get; init; }
+    public AiPreviewResponse? Result { get; init; }
 }
 
 public class AiSectionOperationDto

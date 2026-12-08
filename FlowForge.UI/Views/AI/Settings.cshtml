@@ -1,0 +1,181 @@
+@using System.Text.Encodings.Web
+@using System.Text.Json
+@model UserAiSettingsResponse
+@{
+    ViewBag.Title = "AI Settings";
+    var jsonOptions = new JsonSerializerOptions
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = JavaScriptEncoder.Default
+    };
+    var serializedSettings = JsonSerializer.Serialize(Model, jsonOptions);
+}
+
+<script type="application/json" id="ai-settings-data">@Html.Raw(serializedSettings)</script>
+
+<div class="ff-shell" style="max-width:740px;">
+    <div class="ff-page-head">
+        <div>
+            <h1 class="ff-page-title">AI Settings</h1>
+            <p class="ff-page-subtitle">Connect your own AI provider API key and choose your preferred model</p>
+        </div>
+        <a asp-controller="Account" asp-action="Profile" class="ff-btn-ghost ff-btn-sm">Back to Profile</a>
+    </div>
+
+    <div class="ff-card" style="margin-bottom:16px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+            <div style="min-width:0;">
+                <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:4px;">Active Configuration</div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <span id="aiSummaryText" style="font-size:14.5px; font-weight:600; color:var(--text-primary);">
+                        @(Model.IsUsingOwnKey ? Model.DisplaySummary : "No API key configured")
+                    </span>
+                    <span id="aiActiveBadge" class="ff-status-pill @(Model.IsUsingOwnKey ? "is-byok" : "is-unconfigured")">
+                        @(Model.IsUsingOwnKey ? "BYOK Active" : "Not Configured")
+                    </span>
+                </div>
+            </div>
+            <div style="text-align:right; font-size:11.5px; color:var(--text-muted);">
+                <div id="aiSavedKeySummary" style="@(Model.HasApiKey && !string.IsNullOrWhiteSpace(Model.KeyHint) ? "" : "display:none;")">
+                    Saved key: <code id="aiSavedKeyCode">@Model.KeyHint</code>
+                </div>
+                <div id="aiUpdatedAtText">
+                    @(Model.UpdatedAtUtc.HasValue ? $"Updated {Model.UpdatedAtUtc.Value:MMM d, yyyy HH:mm} UTC" : "Select a provider below to connect your API key")
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <form id="aiSettingsForm" class="ff-card" novalidate>
+        <div class="ff-field">
+            <label class="ff-label">AI Provider</label>
+            <div class="ff-provider-grid" id="providerSelectorGrid" role="group" aria-label="AI Provider">
+                <button type="button" class="ff-provider-option" data-provider="OpenRouter" aria-pressed="false">
+                    <span class="ff-provider-option-name">OpenRouter</span>
+                    <span class="ff-provider-option-sub">Multi-provider gateway</span>
+                </button>
+                <button type="button" class="ff-provider-option" data-provider="OpenAI" aria-pressed="false">
+                    <span class="ff-provider-option-name">OpenAI</span>
+                    <span class="ff-provider-option-sub">GPT &amp; reasoning models</span>
+                </button>
+                <button type="button" class="ff-provider-option" data-provider="Gemini" aria-pressed="false">
+                    <span class="ff-provider-option-name">Google Gemini</span>
+                    <span class="ff-provider-option-sub">Google AI Studio models</span>
+                </button>
+                <button type="button" class="ff-provider-option" data-provider="Anthropic" aria-pressed="false">
+                    <span class="ff-provider-option-name">Anthropic</span>
+                    <span class="ff-provider-option-sub">Claude Messages API</span>
+                </button>
+                <button type="button" class="ff-provider-option" data-provider="Custom" aria-pressed="false">
+                    <span class="ff-provider-option-name">Custom Endpoint</span>
+                    <span class="ff-provider-option-sub">OpenAI-compatible HTTPS</span>
+                </button>
+            </div>
+        </div>
+
+        <div id="selectProviderPrompt" class="ff-alert ff-alert-info" style="display:none; justify-content:flex-start;">
+            <div>
+                <div style="font-weight:600; margin-bottom:2px;">Choose a provider to add your API key</div>
+                <div style="font-size:12px; opacity:0.9;">
+                    FlowForge AI uses your own personal API key and quota. Select any provider above, paste your API key, and click <strong>Load Models</strong>.
+                </div>
+            </div>
+        </div>
+
+        <div id="byokConfigPanel" style="display:none;">
+            <div class="ff-field" id="customEndpointField" style="display:none;">
+                <label class="ff-label" for="customEndpointInput">Custom Endpoint URL (HTTPS)</label>
+                <input type="url"
+                       id="customEndpointInput"
+                       class="ff-input"
+                       maxlength="500"
+                       autocomplete="off"
+                       spellcheck="false"
+                       placeholder="https://api.groq.com/openai/v1" />
+                <div class="ff-help-text" id="resolvedEndpointPreview">
+                    Enter your base OpenAI-compatible HTTPS URL; <code>/chat/completions</code> is appended automatically if needed.
+                </div>
+            </div>
+
+            <div class="ff-field">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                    <label class="ff-label" for="apiKeyInput" style="margin:0;">API Key</label>
+                    <span id="apiKeyStatusBadge" style="font-size:11.5px; color:#8ee5a4; display:none;"></span>
+                </div>
+                <div class="ff-input-group">
+                    <input type="password"
+                           id="apiKeyInput"
+                           class="ff-input"
+                           maxlength="1000"
+                           autocomplete="new-password"
+                           spellcheck="false"
+                           placeholder="Paste your API key..." />
+                    <button type="button"
+                            id="toggleApiKeyVisBtn"
+                            class="ff-btn-ghost ff-btn-sm"
+                            aria-pressed="false"
+                            style="height:34px; flex-shrink:0;">
+                        Show
+                    </button>
+                </div>
+                <div class="ff-help-text" id="apiKeyHelpText">
+                    Your key is encrypted with per-user Data Protection keys in SQL Server and never sent back in plaintext.
+                </div>
+            </div>
+
+            <div class="ff-field" style="margin-bottom:6px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                    <label class="ff-label" for="modelInput" style="margin:0;">Model</label>
+                    <span id="loadedModelsMeta" style="font-size:11.5px; color:var(--text-muted); display:none;"></span>
+                </div>
+                <div class="ff-input-group">
+                    <input type="text"
+                           id="modelInput"
+                           class="ff-input"
+                           maxlength="200"
+                           autocomplete="off"
+                           spellcheck="false"
+                           placeholder="Click 'Load Models' or type a model ID..." />
+                    <button type="button"
+                            id="fetchModelsBtn"
+                            class="ff-btn-ghost ff-btn-sm"
+                            style="height:34px; flex-shrink:0;">
+                        Load Models
+                    </button>
+                </div>
+                <div class="ff-help-text" id="modelHelpText">
+                    Click Load Models to fetch live models available for your API key, or type any model ID manually.
+                </div>
+
+                <div class="ff-model-picker-panel" id="modelPickerPanel" style="display:none;">
+                    <div class="ff-model-picker-search">
+                        <input type="search"
+                               id="modelSearchInput"
+                               class="ff-input"
+                               autocomplete="off"
+                               spellcheck="false"
+                               placeholder="Search available models..." />
+                    </div>
+                    <div class="ff-model-picker-list"
+                         id="modelPickerList"
+                         role="listbox"
+                         aria-label="Available AI models"></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="aiSettingsFeedback" class="ff-alert" style="display:none; margin-top:14px;" aria-live="polite"></div>
+
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:16px; padding-top:14px; border-top:1px solid var(--border-hairline);">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="testConnectionBtn" class="ff-btn-ghost">Test Connection</button>
+                <button type="submit" id="saveSettingsBtn" class="ff-btn-primary">Save Settings</button>
+            </div>
+            <button type="button" id="resetDefaultBtn" class="ff-btn-danger" style="display:none;">Remove API Key</button>
+        </div>
+    </form>
+</div>
+
+@section Scripts {
+    <script src="~/scripts/ai-settings.js" asp-append-version="true"></script>
+}

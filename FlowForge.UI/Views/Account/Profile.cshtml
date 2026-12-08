@@ -16,6 +16,16 @@
         <div style="font-size:12.5px; color:var(--text-secondary);">@Model.Email</div>
     </div>
 
+    <div class="ff-card" style="margin-bottom:16px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+        <div style="min-width:0; flex:1 1 260px;">
+            <div style="font-size:14px; font-weight:600; margin-bottom:3px;">AI Assistant &amp; API Keys</div>
+            <div style="font-size:12.5px; color:var(--text-secondary);">
+                Connect your own OpenRouter, OpenAI, Gemini, Anthropic, or custom OpenAI-compatible API key.
+            </div>
+        </div>
+        <a asp-controller="AI" asp-action="Settings" class="ff-btn-ghost">Configure AI Settings</a>
+    </div>
+
     <div style="display:flex; flex-wrap:wrap; gap:8px;">
         <a asp-controller="Account" asp-action="ChangeEmail" class="ff-btn-ghost">Change Email</a>
         <a asp-controller="Account" asp-action="ChangePassword" class="ff-btn-ghost">Change Password</a>
