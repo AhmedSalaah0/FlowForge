@@ -89,3 +89,7 @@ appsettings.Development.json
 /FlowForge.Infrastructure/Migrations/20250729124229_AddSectionWithNullable.Designer.cs
 /FlowForge.Infrastructure/Migrations/20250729211810_HandleCascade.cs
 /FlowForge.Infrastructure/Migrations/20250729211810_HandleCascade.Designer.cs
+
+# Release video raw staging & archived Veo renders
+/release-video/assets/
+/release-video/public/media/
