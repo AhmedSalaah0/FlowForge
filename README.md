@@ -16,16 +16,6 @@
 
 FlowForge is a modern, full-stack project and task management platform designed around speed, clarity, and team collaboration. Featuring a **Minimal Dark Slate** design system, real-time SignalR board synchronization, automated UTC-normalized recurring reminders, fail-closed role-based access control, and a **Bring Your Own Key (BYOK) AI Task Assistant** with live streaming reasoning and transactional **Preview & Apply**, FlowForge lets teams plan and execute work with full control.
 
-## Screenshots
-
-| Task Workspace & Details Drawer | AI Task Assistant (Preview & Apply) |
-| :---: | :---: |
-| ![Task Workspace and Details Drawer](release-video/public/captures/real_board_detail.png) | ![AI Task Assistant Preview and Apply](release-video/public/captures/real_ai_preview.png) |
-
-| Projects Workspace | Real-Time Notifications & Reminders |
-| :---: | :---: |
-| ![Projects Dashboard](release-video/public/captures/real_projects.png) | ![Notifications Popover](release-video/public/captures/real_notifications.png) |
-
 ---
 
 ## Key Features
@@ -90,8 +80,7 @@ FlowForge/
 │   ├── Middleware/            # ExceptionHandlingMiddleware (HTML + JSON API error handling)
 │   ├── Views/                 # Razor views (Landing page, Projects, Task Board, AI Settings, Account, Notifications)
 │   └── wwwroot/               # Minimal Dark Slate CSS (StyleSheet.css, landing.css), SVG branding & JS modules
-├── FlowForge.ServiceTests/    # xUnit test suite covering services, AI, BYOK, SSRF, reminders, ordering & permissions
-└── release-video/             # Remotion 60fps FlowForge v2 release trailer & Python audio synthesizer
+└── FlowForge.ServiceTests/    # xUnit test suite covering services, AI, BYOK, SSRF, reminders, ordering & permissions
 ```
 
 ---
@@ -101,7 +90,7 @@ FlowForge/
 - **Backend**: .NET 9.0, ASP.NET Core MVC, Entity Framework Core 9, Microsoft SQL Server, ASP.NET Core Identity, ASP.NET Core Data Protection (SQL-backed key ring), SignalR, Serilog
 - **Frontend**: Razor Views, Minimal Dark Slate CSS (`StyleSheet.css`, `landing.css`), Bootstrap 5.3, Vanilla ES JavaScript (`fetch` + SSE), SortableJS 1.15, SignalR JS Client, Font Awesome, Inter typography
 - **Testing**: xUnit 2.9, Moq, FluentAssertions, AutoFixture, Coverlet
-- **Deployment & Media**: Docker & Docker Compose, startup EF Core auto-migration, Remotion 4 + React 18 + TypeScript (`release-video/`)
+- **Deployment**: Docker & Docker Compose, startup EF Core auto-migration
 
 ---
 
@@ -175,19 +164,6 @@ The test project (`FlowForge.ServiceTests`) uses **xUnit**, **Moq**, **FluentAss
 - `TaskPermissionTests` — fail-closed role and membership checks for task operations
 - `ReorderTaskServiceTests` — decimal ordering calculations and move validation
 - `ProjectServiceTest` & `ProjectMemberServiceTest` — project CRUD, visibility, memberships, and join requests
-
----
-
-## Release Video (`release-video/`)
-
-The `release-video/` workspace contains the 60fps Remotion project and Python audio score synthesizer used to produce the FlowForge v2 release trailer:
-
-```bash
-cd release-video
-npm install
-npm run dev    # Preview in Remotion Studio
-npm run build  # Render out/FlowForge-V2-Release-Trailer.mp4
-```
 
 ---
 
